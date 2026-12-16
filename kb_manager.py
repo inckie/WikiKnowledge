@@ -58,6 +58,8 @@ import os
 import sys
 import webbrowser
 
+from kb_tray import TrayIcon, make_icon_image, pystray
+
 CONFIG_FILE = "config.json"
 
 class KBManagerApp:
@@ -74,7 +76,42 @@ class KBManagerApp:
         
         # Ensure cleanup on close
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
-        
+
+        # Minimize hides to the tray where supported (not macOS); the tray
+        # menu can start/stop each KB without opening the window.
+        self.tray = TrayIcon(
+            self.root,
+            "kb-manager",
+            "Knowledge Base Manager",
+            make_icon_image("K", (30, 140, 90)),
+            on_quit=self.on_close,
+            extra_items=self.tray_kb_items,
+        )
+        self.update_tray_title()
+
+    def is_running(self, kb_id):
+        process = self.processes.get(kb_id)
+        return process is not None and process.poll() is None
+
+    def tray_kb_items(self):
+        # Menu callbacks run on the tray thread: hand the start/stop to Tk.
+        # (pystray counts parameters, so bind kb_id with a closure rather
+        # than a default argument.)
+        def item_for(kb_id):
+            return pystray.MenuItem(
+                kb_id,
+                lambda: self.tray.post(self.toggle_kb, kb_id),
+                checked=lambda item: self.is_running(kb_id),
+            )
+        return [item_for(kb_id) for kb_id in self.kbs]
+
+    def update_tray_title(self):
+        if not getattr(self, "tray", None) or not self.tray.available:
+            return
+        running = sum(1 for kb_id in self.kbs if self.is_running(kb_id))
+        self.tray.set_title(f"Knowledge Base Manager - {running}/{len(self.kbs)} running")
+        self.tray.update_menu()
+
     def load_config(self):
         try:
             with open(CONFIG_FILE, 'r') as f:
@@ -208,6 +245,7 @@ class KBManagerApp:
             tab['toggle_btn'].config(text="Start")
             tab['status_lbl'].config(text="Status: Stopped")
             tab['open_btn'].config(state='disabled')
+        self.update_tray_title()
 
     def open_in_browser(self, kb_id):
         port = self.kbs[kb_id]['port']
@@ -217,6 +255,7 @@ class KBManagerApp:
         for kb_id, process in self.processes.items():
             if process.poll() is None:
                 self.kill_process_tree(process.pid)
+        self.tray.stop()
         self.root.destroy()
 
 if __name__ == "__main__":

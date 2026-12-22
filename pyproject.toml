@@ -21,6 +21,7 @@ dependencies = [
 
 [project.scripts]
 wikiknowledge = "wikiknowledge.cli:main"
+wikiknowledge-mcp = "wikiknowledge.tools.mcp_stdio:main"
 
 [dependency-groups]
 dev = [

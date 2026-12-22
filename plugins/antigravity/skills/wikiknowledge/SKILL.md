@@ -1,0 +1,37 @@
+---
+name: wikiknowledge
+description: Create, browse, search, and maintain hierarchical WikiKnowledge markdown knowledge bases directly on disk via the wikiknowledge MCP server, while staying compatible with the web UI and parallel lock files.
+---
+
+# WikiKnowledge
+
+Use the `wikiknowledge` MCP tools to work with local WikiKnowledge knowledge bases directly on disk — no HTTP server or pre-registered port required.
+
+## 1. Selecting or creating a knowledge base
+
+- **Discover existing KBs:** call `list_kbs` to see every KB in `config.json`, whether its directory exists, whether its web server is currently running, and which KB is active.
+- **Open a KB:** call `use_kb(kb)` with either a configured name (e.g., `"self"`, `"Applicaster"`) or a filesystem path (e.g., `"C:/path/to/repo/.agents/knowledge"`). If the web server for that KB is running, `use_kb` prints a warning so you know the UI may need a refresh/rescan after direct-disk edits.
+- **Create a new KB on the fly:** call `init_kb(path, name=None, title=None, register=False)`. This creates `articles/`, `categories/`, `media/`, and `.locks/`, seeds `categories/overview.md`, and activates the new KB immediately.
+  - Set `register=True` only when the user wants the new KB added to `config.json` with the next free port so it appears in `kb_manager.py` and `kbctl` for web UI browsing.
+
+## 2. Navigating and structuring knowledge
+
+- **Start from category overviews:** call `get_article("overview")` or `list_articles(article_type="category")` before diving into individual leaves. WikiKnowledge is organized as a hierarchical, summary-driven graph.
+- **Search before creating:** call `search(query)` to avoid duplicate articles. Search misses are logged and surfaced by `kb_health`.
+- **Two article types:**
+  - `leaf`: focused topic note stored under `articles/<id>.md`.
+  - `category`: superstructure/overview article stored under `categories/<id>.md`.
+- **Frontmatter & links:**
+  - Articles use URL-safe slug IDs (`id`), `title`, `type` (`leaf` or `category`), `tags`, `categories`, `created`, and `modified`.
+  - Connect articles with `[[article-id]]` or `[[article-id|Display Text]]`.
+  - Use `move_article` / `move_resource` when renaming so references and backlinks are updated globally.
+- **Human vs. AI markers in category articles:**
+  - Never overwrite or remove content inside `<!-- human:start -->` ... `<!-- human:end -->`.
+  - Put generated/maintained summaries inside `<!-- ai:start -->` ... `<!-- ai:end -->`.
+  - Call `get_category_status(category_id)` to check whether a category summary is outdated or missing members.
+
+## 3. Parallel access and lock files
+
+- All mutating MCP tools acquire filesystem locks under `<kb_dir>/.locks/` (per-article locks for `save_article`/`update_article`/`delete_article`, and a KB-wide `_kb.lock` for `move_article`/`move_resource`) and bump `.locks/kb.rev`.
+- If a tool returns a lock error (e.g., `'<id>' is locked by ... (pid ...) since ...`), do **not** bypass it by editing the markdown file directly. Call `kb_locks` to inspect active locks, inform the user, or retry once the lock clears.
+- Stale locks (dead PID or expired TTL) are swept automatically.

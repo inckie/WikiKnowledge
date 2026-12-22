@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "wikiknowledge": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${WIKIKNOWLEDGE_DIR}",
+        "python",
+        "-m",
+        "wikiknowledge.tools.mcp_stdio",
+        "--client",
+        "antigravity-plugin"
+      ],
+      "env": {
+        "PYTHONPATH": "${WIKIKNOWLEDGE_DIR}"
+      },
+      "variables": [
+        {
+          "name": "WIKIKNOWLEDGE_DIR",
+          "title": "WikiKnowledge Directory",
+          "description": "Path to your local WikiKnowledge checkout (e.g., C:\\Work\\WikiKnowledge)"
+        }
+      ]
+    }
+  }
+}

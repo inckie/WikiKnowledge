@@ -54,7 +54,11 @@ Thumbs.db
 *.log
 .tempmediaStorage/
 mcp_config.json
+!plugins/**/mcp_config.json
 *.tmp
+
+# WikiKnowledge KB local lock files
+.locks/
 
 # WikiKnowledge KB local cache (Google Drive sync cache)
 knowledge/.index/

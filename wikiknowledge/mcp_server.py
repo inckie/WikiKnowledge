@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -17,6 +18,7 @@ from mcp.server.fastmcp import FastMCP
 
 from wikiknowledge.core.article_content import is_virtual, read_article
 from wikiknowledge.core.graph import KnowledgeGraph
+from wikiknowledge.core.locks import KBLockManager, LockError
 from wikiknowledge.core.search_log import record_miss, top_misses
 from wikiknowledge.core.text_search import lexical_search
 from wikiknowledge.core.index import KnowledgeIndex
@@ -34,6 +36,7 @@ def create_mcp_server(
     index: KnowledgeIndex,
     graph: KnowledgeGraph,
     source_manager,
+    client_name: str = "wikiknowledge",
 ) -> FastMCP:
     """Create an MCP server with tools for knowledge base access.
 
@@ -52,9 +55,18 @@ def create_mcp_server(
             "Use these tools to read, create, update, and query articles."
         ),
     )
-    # Folder of a markdown-backed KB; None for other backends (and mocks in tests).
-    kb_dir = getattr(storage, "knowledge_dir", None)
-    kb_dir = kb_dir if isinstance(kb_dir, Path) else None
+    def _get_kb_dir() -> Path | None:
+        # Folder of a markdown-backed KB; None for other backends (and mocks in tests).
+        # Resolved dynamically so proxied/switchable backends return the active KB dir.
+        try:
+            candidate = getattr(storage, "knowledge_dir", None)
+        except RuntimeError:
+            return None
+        return candidate if isinstance(candidate, Path) else None
+
+    def _get_lock_manager() -> KBLockManager | None:
+        current = _get_kb_dir()
+        return KBLockManager(current, client=client_name) if current is not None else None
 
     @mcp.tool()
     async def get_article(article_id: str) -> str:
@@ -145,33 +157,40 @@ def create_mcp_server(
         """
         if article_id.startswith("src:"):
             return f"Error: Cannot manually save virtual source articles ({article_id})"
-            
-        is_new = article_id not in storage._meta_cache
 
-        # Preserve original created timestamp if updating
-        created = datetime.now(timezone.utc)
-        if not is_new:
-            try:
-                existing = await storage.get_article(article_id)
-                created = existing.meta.created
-            except KeyError:
-                pass
+        lock_mgr = _get_lock_manager()
+        try:
+            with (lock_mgr.lock_article(article_id) if lock_mgr else nullcontext()):
+                is_new = article_id not in storage._meta_cache
 
-        article = Article(
-            meta=ArticleMeta(
-                id=article_id,
-                title=title,
-                type=ArticleType(article_type),
-                tags=tags,
-                categories=categories,
-                created=created,
-                modified=datetime.now(timezone.utc),
-            ),
-            content=content,
-        )
+                # Preserve original created timestamp if updating
+                created = datetime.now(timezone.utc)
+                if not is_new:
+                    try:
+                        existing = await storage.get_article(article_id)
+                        created = existing.meta.created
+                    except KeyError:
+                        pass
 
-        meta = await storage.save_article(article)
-        index.rebuild_article(article_id, meta, content)
+                article = Article(
+                    meta=ArticleMeta(
+                        id=article_id,
+                        title=title,
+                        type=ArticleType(article_type),
+                        tags=tags,
+                        categories=categories,
+                        created=created,
+                        modified=datetime.now(timezone.utc),
+                    ),
+                    content=content,
+                )
+
+                meta = await storage.save_article(article)
+                index.rebuild_article(article_id, meta, content)
+                if lock_mgr:
+                    lock_mgr.bump_revision()
+        except LockError as e:
+            return f"Error: {e}"
 
         action = "Created" if is_new else "Updated"
         return f"{action} article '{article_id}' ({title})"
@@ -242,45 +261,58 @@ def create_mcp_server(
             except Exception as e:
                 return f"Error updating metadata: {e}"
 
+        lock_mgr = _get_lock_manager()
         try:
-            existing = await storage.get_article(article_id)
-        except KeyError:
-            return f"Error: Article '{article_id}' not found"
+            with (lock_mgr.lock_article(article_id) if lock_mgr else nullcontext()):
+                try:
+                    existing = await storage.get_article(article_id)
+                except KeyError:
+                    return f"Error: Article '{article_id}' not found"
 
-        if title is not None:
-            existing.meta.title = title
-        if article_type is not None:
-            existing.meta.type = ArticleType(article_type)
-        if tags is not None:
-            existing.meta.tags = tags
-        if categories is not None:
-            existing.meta.categories = categories
+                if title is not None:
+                    existing.meta.title = title
+                if article_type is not None:
+                    existing.meta.type = ArticleType(article_type)
+                if tags is not None:
+                    existing.meta.tags = tags
+                if categories is not None:
+                    existing.meta.categories = categories
 
-        if content is not None:
-            existing.content = content
-        elif content_patches is not None:
-            dmp = dmp_module.diff_match_patch()
-            try:
-                patches = dmp.patch_fromText(content_patches)
-                new_text, results = dmp.patch_apply(patches, existing.content)
-                if not all(results):
-                    return "Error: Some patches could not be applied cleanly."
-                existing.content = new_text
-            except Exception as e:
-                return f"Error: Failed to apply patches: {e}"
+                if content is not None:
+                    existing.content = content
+                elif content_patches is not None:
+                    dmp = dmp_module.diff_match_patch()
+                    try:
+                        patches = dmp.patch_fromText(content_patches)
+                        new_text, results = dmp.patch_apply(patches, existing.content)
+                        if not all(results):
+                            return "Error: Some patches could not be applied cleanly."
+                        existing.content = new_text
+                    except Exception as e:
+                        return f"Error: Failed to apply patches: {e}"
 
-        meta = await storage.save_article(existing)
-        index.rebuild_article(article_id, meta, existing.content)
+                meta = await storage.save_article(existing)
+                index.rebuild_article(article_id, meta, existing.content)
+                if lock_mgr:
+                    lock_mgr.bump_revision()
+        except LockError as e:
+            return f"Error: {e}"
 
         return f"Updated article '{article_id}'"
 
     @mcp.tool()
     async def delete_article(article_id: str) -> str:
         """Delete an article by its ID."""
+        lock_mgr = _get_lock_manager()
         try:
-            await storage.delete_article(article_id)
-            index.remove_article(article_id)
+            with (lock_mgr.lock_article(article_id) if lock_mgr else nullcontext()):
+                await storage.delete_article(article_id)
+                index.remove_article(article_id)
+                if lock_mgr:
+                    lock_mgr.bump_revision()
             return f"Deleted article '{article_id}'"
+        except LockError as e:
+            return f"Error: {e}"
         except KeyError:
             return f"Error: Article '{article_id}' not found"
 
@@ -310,6 +342,7 @@ def create_mcp_server(
             update_links: Whether to update all wiki links and category references globally.
         """
         from wikiknowledge.core.refactor import rename_article
+        lock_mgr = _get_lock_manager()
         try:
             updates = {
                 "title": title,
@@ -320,8 +353,13 @@ def create_mcp_server(
                 "content_patches": content_patches,
             }
             updates = {k: v for k, v in updates.items() if v is not None}
-            await rename_article(storage, index, article_id, new_id, updates, update_links)
+            with (lock_mgr.lock_kb() if lock_mgr else nullcontext()):
+                await rename_article(storage, index, article_id, new_id, updates, update_links)
+                if lock_mgr:
+                    lock_mgr.bump_revision()
             return f"Moved article '{article_id}' to '{new_id}'"
+        except LockError as e:
+            return f"Error: {e}"
         except KeyError:
             return f"Error: Article '{article_id}' not found"
         except ValueError as e:
@@ -341,9 +379,15 @@ def create_mcp_server(
             update_references: Whether to update all file links globally.
         """
         from wikiknowledge.core.refactor import rename_resource
+        lock_mgr = _get_lock_manager()
         try:
-            await rename_resource(storage, index, resource_id, new_id, update_references)
+            with (lock_mgr.lock_kb() if lock_mgr else nullcontext()):
+                await rename_resource(storage, index, resource_id, new_id, update_references)
+                if lock_mgr:
+                    lock_mgr.bump_revision()
             return f"Moved resource '{resource_id}' to '{new_id}'"
+        except LockError as e:
+            return f"Error: {e}"
         except KeyError:
             return f"Error: Resource '{resource_id}' not found"
         except (ValueError, FileExistsError) as e:
@@ -477,7 +521,7 @@ def create_mcp_server(
         Returns the best 25 article IDs with titles and a matching line.
         """
         hits, partial = await lexical_search(query, storage, index, source_manager, limit=25)
-        record_miss(kb_dir, query, len(hits), partial)
+        record_miss(_get_kb_dir(), query, len(hits), partial)
         if not hits:
             return f"No results for '{query}'."
 
@@ -530,11 +574,12 @@ def create_mcp_server(
         out.append(f"\n## Leaves over {max_kb} KB ({len(big)})")
         out += [f"- {aid}: {size / 1024:.1f} KB" for size, aid in big]
 
-        misses = top_misses(kb_dir)
+        current_kb_dir = _get_kb_dir()
+        misses = top_misses(current_kb_dir)
         out.append(f"\n## Frequent search misses ({len(misses)})")
         out += [f"- \"{q}\": missed {n}×" + (f", {empty}× with no result at all" if empty else ", partial matches only")
                 for q, n, empty in misses]
-        if kb_dir is None:
+        if current_kb_dir is None:
             out.append("- (search misses are only logged for markdown knowledge bases)")
         return "\n".join(out)
 

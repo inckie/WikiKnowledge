@@ -1,0 +1,12 @@
+{
+  "name": "wikiknowledge",
+  "displayName": "WikiKnowledge",
+  "version": "0.1.0",
+  "description": "Direct-on-disk multi-knowledge-base MCP server and authoring guide for WikiKnowledge. Browse, edit, refactor, and create new hierarchical markdown knowledge bases on the fly with lock-file coordination.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "List available WikiKnowledge knowledge bases and show which web servers are running",
+    "Initialize a new WikiKnowledge knowledge base in this project's .agents/knowledge folder",
+    "Check the health and broken links of the active WikiKnowledge knowledge base"
+  ]
+}

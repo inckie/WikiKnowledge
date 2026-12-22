@@ -3,7 +3,7 @@ categories:
 - overview
 created: '2026-06-21T10:00:00+00:00'
 id: user-manual
-modified: '2026-11-05T04:03:09.518018+00:00'
+modified: '2026-12-22T11:57:10.809624+00:00'
 tags:
 - user-manual
 - guide
@@ -21,6 +21,9 @@ If you are a human or AI looking to author content, organize data, or configure 
 <!-- ai:start -->
 ### [[ai-interaction-guide|AI Interaction Guide for WikiKnowledge]]
 The primary manual for AI agents, outlining the strict step-by-step workflow for reading, searching, and correctly formatting markdown data before saving it to the graph.
+
+### [[antigravity-plugin|Antigravity Plugin & Direct-Disk Multi-KB Stdio MCP]]
+Setup, usage, and multi-KB lifecycle tools (`list_kbs`, `use_kb`, `init_kb`, `kb_locks`) for connecting Antigravity directly to local knowledge bases on disk with atomic lock-file coordination.
 
 ### [[ai-settings-and-mcp-binding|AI Settings and Web UI Configuration]]
 Instructions on configuring your AI settings via the Web UI and using the Floating AI Chat Window.

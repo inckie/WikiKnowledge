@@ -3,7 +3,7 @@ categories:
 - system-architecture
 created: '2026-06-20T02:14:00+00:00'
 id: local-setup-and-mcp
-modified: '2026-07-02T01:47:33.548351+00:00'
+modified: '2026-12-22T11:57:02.572021+00:00'
 tags:
 - setup
 - deployment
@@ -84,6 +84,9 @@ To add the WikiKnowledge tools to LM Studio:
    `http://localhost:8000/mcp/sse`
 4. Click **Connect** to load the server.
 
+#### Option C: Antigravity Plugin (Direct-on-Disk Stdio MCP)
+For zero-port, direct-on-disk access across multiple knowledge bases — including creating new knowledge bases on the fly without starting FastAPI or pre-registering ports — install the bundled plugin from `plugins/antigravity/`. It launches `wikiknowledge.tools.mcp_stdio` via `uv run --directory ${WIKIKNOWLEDGE_DIR}` using a single `WIKIKNOWLEDGE_DIR` plugin variable and coordinates parallel writes with atomic lock files under `.locks/`. See [[antigravity-plugin|Antigravity Plugin & Direct-Disk Multi-KB Stdio MCP]] for setup, Windows copy requirements, and lock-file details.
+
 ---
 
 ## 3. Available MCP Tools
@@ -99,7 +102,9 @@ Once configured, the AI agent gains access to the following functions:
 - `get_category_members(category_id)`: List all articles nested within a given category.
 - `get_category_status(category_id)`: Check if a category article's summary is outdated ('dirty') relative to its members.
 - `search(query)`: Run full-text search across titles, tags, and contents.
+- `kb_health(max_kb)`: Maintenance report covering load errors, broken wiki-links, unlinked native articles, oversized leaf articles, and frequent search misses.
 - `get_all_tags()`: Fetch all tags along with their usage counts.
+- `rebuild_index()`: Rebuild the in-memory knowledge index from disk and configured source plugins.
 - `list_sources()`: List all configured knowledge sources and their connection status.
 - `rescan_sources()`: Re-initialize all sources and completely rebuild the knowledge graph index.
 - `get_resource(resource_id)`: Retrieve a media resource (metadata + content) by its unique ID.
@@ -109,3 +114,9 @@ Once configured, the AI agent gains access to the following functions:
 - `update_resource(resource_id, title, data, is_base64, mime_type, tags, categories, related, description)`: Update metadata and/or replace file content for an existing media resource.
 - `move_resource(resource_id, new_id, update_references)`: Rename a resource and update all references to it.
 - `delete_resource(resource_id)`: Delete a media resource and its `.meta` sidecar.
+
+### Multi-KB Stdio Lifecycle Tools (`wikiknowledge.tools.mcp_stdio` only)
+- `list_kbs()`: List configured knowledge bases, disk existence, web server status, and which KB is active.
+- `use_kb(kb)`: Open and activate a knowledge base by configured name or direct filesystem path.
+- `init_kb(path, name, title, register)`: Create a new knowledge base on disk, seed `categories/overview.md`, activate it, and optionally register it in `config.json` with the next free port.
+- `kb_locks()`: Sweep stale locks and list active lock files in the current knowledge base.

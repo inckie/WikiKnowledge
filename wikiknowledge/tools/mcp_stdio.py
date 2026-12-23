@@ -27,6 +27,7 @@ from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from wikiknowledge.core.article_content import is_virtual
 from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
 from wikiknowledge.core.locks import KBLockManager
@@ -143,7 +144,8 @@ class KBSessionManager:
         self.active: ActiveKB | None = None
         self._cache: dict[Path, ActiveKB] = {}
 
-    def _resolve_kb_target(self, kb: str) -> tuple[str, Path]:
+    def _resolve_kb_target(self, kb: str) -> tuple[str | None, Path]:
+        """Return ``(configured name or None, directory)`` for a KB name or path."""
         # Check configured KB names first.
         if self.config_path.exists():
             try:
@@ -161,7 +163,8 @@ class KBSessionManager:
                 )
 
         path = Path(kb).expanduser().resolve()
-        return path.name, path
+        registered = _find_config_kb_for_dir(self.config_path, path)
+        return (registered.name if registered else None), path
 
     async def _initialize_kb(self, active: ActiveKB) -> None:
         await asyncio.gather(
@@ -195,6 +198,8 @@ class KBSessionManager:
         if resolved in self._cache:
             active = self._cache[resolved]
             reloaded = await self.sync_if_changed(active)
+            if name:
+                active.name = name
         else:
             storage = MarkdownStorageBackend(resolved)
             index = KnowledgeIndex()
@@ -329,7 +334,7 @@ class KBSessionManager:
         (kb_dir / "articles").mkdir(parents=True, exist_ok=True)
         (kb_dir / "categories").mkdir(parents=True, exist_ok=True)
         (kb_dir / "media").mkdir(parents=True, exist_ok=True)
-        (kb_dir / ".locks").mkdir(parents=True, exist_ok=True)
+        KBLockManager(kb_dir, client=self.client_name).ensure_locks_dir()
 
         overview_path = kb_dir / "categories" / "overview.md"
         kb_name = name or kb_dir.name
@@ -343,7 +348,9 @@ class KBSessionManager:
         if register:
             registered_port = self._register_in_config(kb_name, kb_dir)
 
-        active, _ = await self.open_kb(kb_dir, name=kb_name)
+        # config.json may hold a different name (already registered, or suffixed).
+        registered = _find_config_kb_for_dir(self.config_path, kb_dir)
+        active, _ = await self.open_kb(kb_dir, name=registered.name if registered else name)
         return active, seeded, registered_port
 
 
@@ -392,10 +399,16 @@ def create_stdio_mcp_server(
             return f"Error opening knowledge base '{kb}': {e}"
 
         count = len(active.index._all_meta)
+        from_sources = sum(is_virtual(aid) for aid in active.index._all_meta)
+        breakdown = (
+            f": {count - from_sources} native, {from_sources} from sources"
+            if from_sources
+            else ""
+        )
         state = "loaded/reloaded" if reloaded else "already current (cached)"
         msg = (
             f"Active knowledge base: '{active.name}' at {active.kb_dir} "
-            f"({count} article(s), {state})."
+            f"({count} article(s){breakdown}, {state})."
         )
         if warning:
             msg += f"\n{warning}"

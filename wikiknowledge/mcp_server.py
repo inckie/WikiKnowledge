@@ -113,18 +113,30 @@ def create_mcp_server(
     ) -> str:
         """List articles, optionally filtered by type ('leaf'/'category'), tag, or category ID.
 
-        Returns a formatted list of article IDs and titles.
+        Returns a formatted list of article IDs and titles. Articles from connected
+        sources (src:/gdrive:) are counted in a note but not listed.
         """
+        source_metas = [m for aid, m in index._all_meta.items() if is_virtual(aid)]
         if tag:
             metas = await storage.get_by_tag(tag)
+            source_metas = [m for m in source_metas if tag in m.tags]
         elif category:
             metas = await storage.get_by_category(category)
+            source_metas = [m for m in source_metas if category in m.categories]
         else:
             atype = ArticleType(article_type) if article_type else None
             metas = await storage.list_articles(atype)
+            if atype:
+                source_metas = [m for m in source_metas if m.type == atype]
 
+        note = (
+            f"\n\nNot listed: {len(source_metas)} matching article(s) from connected sources "
+            f"(src:/gdrive:). Find them with search or get_category_members."
+            if source_metas
+            else ""
+        )
         if not metas:
-            return "No articles found."
+            return f"No articles found.{note}"
 
         lines = [f"Found {len(metas)} article(s):\n"]
         for m in metas:
@@ -132,7 +144,7 @@ def create_mcp_server(
                 f"- [{m.type.value}] {m.id}: \"{m.title}\" "
                 f"tags={m.tags} categories={m.categories}"
             )
-        return "\n".join(lines)
+        return "\n".join(lines) + note
 
     @mcp.tool()
     async def save_article(

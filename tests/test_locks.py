@@ -2,6 +2,7 @@ import json
 import os
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -153,3 +154,29 @@ def test_list_locks_and_revision_marker(tmp_path):
             assert targets == {"_kb", "nested/id:1"}
 
     assert mgr.list_locks() == []
+
+
+def test_locks_dir_ignores_itself_in_git(tmp_path):
+    gitignore = tmp_path / ".locks" / ".gitignore"
+
+    KBLockManager(tmp_path).bump_revision()
+    assert gitignore.read_text(encoding="utf-8") == "*\n"
+
+    # An existing file is left alone
+    gitignore.write_text("custom\n", encoding="utf-8")
+    with KBLockManager(tmp_path).lock_article("a"):
+        pass
+    assert gitignore.read_text(encoding="utf-8") == "custom\n"
+
+
+def test_unwritable_gitignore_does_not_block_locking(tmp_path, monkeypatch):
+    real_open = Path.open
+
+    def failing_open(self, *args, **kwargs):
+        if self.name == ".gitignore":
+            raise PermissionError("denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", failing_open)
+    with KBLockManager(tmp_path).lock_article("a"):
+        assert (tmp_path / ".locks" / "articles" / "a.lock").is_file()

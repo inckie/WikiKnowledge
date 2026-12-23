@@ -25,4 +25,4 @@ Because `mcp_config.json` declares a `WIKIKNOWLEDGE_DIR` variable, the plugin st
 
 - The on-disk format (`articles/`, `categories/`, `media/`) is identical to the FastAPI web app (`kb_manager.py` / `kbctl`).
 - Ad-hoc KBs created with `init_kb` work immediately over stdio; pass `register=True` to also add them to `config.json` with the next free port so they show up in `kb_manager.py`.
-- Writes coordinate via atomic lock files under `<kb_dir>/.locks/` (ignored by git) and bump `.locks/kb.rev`. If a web server is running for the same KB, `use_kb` warns that the UI may need a refresh/rescan to see direct-disk edits.
+- Writes coordinate via atomic lock files under `<kb_dir>/.locks/` (hidden from git by its own `.gitignore`) and bump `.locks/kb.rev`. If a web server is running for the same KB, `use_kb` warns that the UI may need a refresh/rescan to see direct-disk edits.

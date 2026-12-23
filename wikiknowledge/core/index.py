@@ -69,6 +69,8 @@ When a single article or resource is modified, a full rebuild is wasteful. Inste
 
 This keeps the index consistent without the cost of a full rebuild.
 
+After every article change and every full build the index calls its `change_listeners`. The [[src:wikiknowledge/embedding-search-service|Embedding Search Service]] uses this to follow edits, whether they come from the web UI, REST or MCP.
+
 ## Query Methods
 
 | Method | Returns | Description |
@@ -105,6 +107,7 @@ from __future__ import annotations
 
 import logging
 import time
+from typing import Callable
 
 from wikiknowledge.core.parser import extract_wiki_links
 from wikiknowledge.storage.models import ArticleMeta, ResourceMeta, WikiLink
@@ -129,6 +132,12 @@ class KnowledgeIndex:
         self.category_index: dict[str, set[str]] = {}
         self._all_meta: dict[str, ArticleMeta] = {}
         self._all_resource_meta: dict[str, ResourceMeta] = {}
+        self.change_listeners: list[Callable[[], None]] = []
+
+    def notify_changed(self) -> None:
+        """Tell the listeners that articles were added, changed or removed."""
+        for listener in self.change_listeners:
+            listener()
 
     def build(
         self,
@@ -195,6 +204,7 @@ class KnowledgeIndex:
             "Index built: %d articles, %d resources, %d links, %d orphans, %d broken links (took %.3fs)",
             len(all_meta), len(self._all_resource_meta), total_links, len(orphans), len(broken), elapsed_time,
         )
+        self.notify_changed()
 
     def search(self, query: str) -> list[ArticleMeta]:
         """Simple case-insensitive search across ALL titles and tags."""
@@ -244,6 +254,8 @@ class KnowledgeIndex:
                 self.back_links[link.target_id] = []
             self.back_links[link.target_id].append(link)
 
+        self.notify_changed()
+
     def rebuild_resource(self, resource_id: str, meta: ResourceMeta) -> None:
         """Incrementally update the index for a single resource.
 
@@ -268,6 +280,7 @@ class KnowledgeIndex:
     def remove_article(self, article_id: str) -> None:
         """Remove an article from all indices."""
         self._remove_article(article_id)
+        self.notify_changed()
 
     def remove_resource(self, resource_id: str) -> None:
         """Remove a resource from all indices."""

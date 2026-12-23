@@ -468,7 +468,7 @@ async def test_search_miss_logged_and_reported_by_kb_health(tmp_path, monkeypatc
     index.back_links = {"huge": [index.forward_links["page-a"][1]]}
     index.get_broken_links = lambda: KnowledgeIndex.get_broken_links(index)
 
-    monkeypatch.setattr("wikiknowledge.mcp_server.lexical_search", AsyncMock(return_value=([], False)))
+    monkeypatch.setattr("wikiknowledge.core.hybrid_search.lexical_search", AsyncMock(return_value=([], False)))
     mcp = create_mcp_server(storage, index, MagicMock(), AsyncMock())
     for q in ("AppLoaderBridge android", "apploaderbridge  Android", "other"):
         assert "No results" in await _invoke_tool(mcp, "search", {"query": q})

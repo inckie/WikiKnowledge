@@ -26,6 +26,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 
 from wikiknowledge.core.article_content import is_virtual
+from wikiknowledge.core.embedding_search import EmbeddingSearchService
 from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
 from wikiknowledge.core.locks import KBLockManager
@@ -53,6 +54,7 @@ class ActiveKB:
     graph: KnowledgeGraph
     source_manager: SourceManager
     lock_manager: KBLockManager
+    embedding_service: EmbeddingSearchService
     loaded_rev: str | None = None
 
 
@@ -167,6 +169,7 @@ class KBSessionManager:
         reloaded = False
         if resolved in self._cache:
             active = self._cache[resolved]
+            active.embedding_service.reload_settings()
             reloaded = await self.sync_if_changed(active)
             if name:
                 active.name = name
@@ -184,8 +187,10 @@ class KBSessionManager:
                 graph=graph,
                 source_manager=source_manager,
                 lock_manager=lock_manager,
+                embedding_service=EmbeddingSearchService(resolved, self.client_name),
             )
             await self._initialize_kb(active)
+            await active.embedding_service.initialize(storage, index, source_manager)
             self._cache[resolved] = active
             reloaded = True
 
@@ -294,6 +299,7 @@ def create_stdio_mcp_server(
         graph=_ComponentProxy(mgr, "graph"),
         source_manager=_ComponentProxy(mgr, "source_manager"),
         client_name=client_name,
+        embedding_service=_ComponentProxy(mgr, "embedding_service"),
     )
 
     @mcp.tool()
@@ -430,16 +436,19 @@ def main(argv: list[str] | None = None) -> int:
         client_name=args.client,
     )
 
-    preload = args.kb_dir or args.kb
-    if preload:
-        try:
-            asyncio.run(mgr.use_kb(preload))
-        except Exception as e:
-            logger.error("Failed to preload knowledge base %r: %s", preload, e)
-            return 1
+    async def serve() -> int:
+        preload = args.kb_dir or args.kb
+        if preload:
+            try:
+                # In the server's event loop, because indexing goes on in the background.
+                await mgr.use_kb(preload)
+            except Exception as e:
+                logger.error("Failed to preload knowledge base %r: %s", preload, e)
+                return 1
+        await mcp.run_stdio_async()
+        return 0
 
-    mcp.run(transport="stdio")
-    return 0
+    return asyncio.run(serve())
 
 
 if __name__ == "__main__":

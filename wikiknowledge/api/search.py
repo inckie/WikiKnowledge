@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Request
 
 from wikiknowledge.core.article_content import is_virtual
-from wikiknowledge.core.text_search import lexical_search
+from wikiknowledge.core.hybrid_search import hybrid_search
 from pydantic import BaseModel
 
 router = APIRouter(tags=["search"])
@@ -209,12 +209,8 @@ async def update_embedding_settings(request: Request, body: EmbeddingSettingsReq
             enabled=False, status="disabled", article_count=0, chunk_count=0, model_name=""
         )
     service.save_settings(enabled=body.enabled)
-    if body.enabled and service.status != "ready":
-        import asyncio
-        storage = request.app.state.storage
-        index = request.app.state.index
-        source_manager = request.app.state.source_manager
-        asyncio.create_task(service.start_background_indexing(storage, index, source_manager))
+    if body.enabled:
+        service.catch_up()
     return EmbeddingStatusResponse(**service.get_status())
 
 
@@ -245,71 +241,17 @@ async def search_articles(request: Request, q: str = ""):
     index = request.app.state.index
     service = getattr(request.app.state, "embedding_service", None)
 
-    # 1. Ranked lexical search (same as the MCP search tool)
-    hits, _partial = await lexical_search(query, storage, index, request.app.state.source_manager)
-
-    def type_str(m):
-        return m.type.value if hasattr(m.type, "value") else str(m.type)
-
-    def source_type_str(m):
-        return m.source_type.value if hasattr(m.source_type, "value") else str(m.source_type)
-
-    # If embedding search is disabled or not ready, return the lexical ranking
-    if not service or not service.enabled or service.status != "ready":
-        return [
-            SearchResultResponse(
-                id=h.meta.id,
-                title=h.meta.title,
-                type=type_str(h.meta),
-                source_type=source_type_str(h.meta),
-                tags=h.meta.tags,
-                match_type="lexical",
-                score=h.score,
-                snippet=h.snippet or None,
-            )
-            for h in hits
-        ]
-
-    # 2. Semantic search using pre-computed Model2Vec embeddings
-    semantic_results = service.search(query)
-    semantic_dict = {item["id"]: item for item in semantic_results}
-
-    # 3. Hybrid ranking: combine and score
-    combined: dict[str, dict] = {}
-
-    top = hits[0].score if hits else 1.0
-    for h in hits:
-        m = h.meta
-        sem = semantic_dict.get(m.id)
-        sem_score = sem["score"] if sem else 0.0
-        combined[m.id] = {
-            "id": m.id,
-            "title": m.title,
-            "type": type_str(m),
-            "source_type": source_type_str(m),
-            "tags": m.tags,
-            "match_type": "hybrid" if sem else "lexical",
-            # Keyword matches stay above semantic-only ones; lexical rank (0..1) and semantic relevance order them
-            "score": 1.0 + h.score / top + sem_score,
-            "snippet": h.snippet or (sem.get("snippet") if sem else None),
-        }
-
-    for sem in semantic_results:
-        aid = sem["id"]
-        if aid not in combined:
-            meta = index.get_meta(aid)
-            combined[aid] = {
-                "id": aid,
-                "title": sem["title"],
-                "type": sem["type"],
-                "source_type": source_type_str(meta) if meta else "native",
-                "tags": sem["tags"],
-                "match_type": "semantic",
-                "score": sem["score"],
-                "snippet": sem.get("snippet"),
-            }
-
-    # Sort descending by composite score; tie-break on title alphabetically
-    sorted_results = sorted(combined.values(), key=lambda x: (-x["score"], x["title"].lower()))
-
-    return [SearchResultResponse(**item) for item in sorted_results]
+    results, _partial = await hybrid_search(query, storage, index, request.app.state.source_manager, service)
+    return [
+        SearchResultResponse(
+            id=r.meta.id,
+            title=r.meta.title,
+            type=r.meta.type.value,
+            source_type=r.meta.source_type.value,
+            tags=r.meta.tags,
+            match_type=r.match_type,
+            score=r.score,
+            snippet=r.snippet or None,
+        )
+        for r in results
+    ]

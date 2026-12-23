@@ -31,6 +31,7 @@ WikiKnowledge supports two stdio MCP entrypoints:
 | **Transport** | Spawns/ensures FastAPI server via [[src:wikiknowledge/kbctl\|kbctl]] and relays stdio to `/mcp/sse/` | Runs `FastMCP` directly over stdio against the local filesystem |
 | **Ports / Processes** | One uvicorn process and port per KB | Single Python process; lazily loads KBs into memory on demand |
 | **Shared State** | Single in-memory index shared with the web UI | Separate in-memory index; coordinated via `.locks/` and `kb.rev` |
+| **Semantic Search** | If enabled for the KB | If enabled for the KB; each process loads the model on first use |
 | **Unregistered KBs** | Requires an entry in `config.json` | Can open any KB path on disk or create new KBs with `init_kb` |
 
 Use `kb-mcp` when multiple HTTP/UI clients are actively editing the same running server instance. Use the direct-disk plugin for zero-setup, port-free agent access and ad-hoc knowledge base creation.
@@ -121,6 +122,7 @@ To coordinate concurrent processes (for example, the Antigravity plugin and the 
 
 - **Per-article lock:** `.locks/articles/<safe_id>.lock` (used by `save_article`, `update_article`, and `delete_article`).
 - **KB-wide lock:** `.locks/_kb.lock` (used by `move_article` and `move_resource`, blocking article locks held by other PIDs).
+- **Embedding cache lock:** `.locks/_embeddings.lock` (held while the shared cache of [[embedding-search|embedding search]] is read or written; processes wait for it instead of failing).
 - **Revision marker:** `.locks/kb.rev`, bumped atomically on every mutation so cached processes know when to reload from disk.
 
 Locks are created atomically with `os.open(..., os.O_CREAT | os.O_EXCL | os.O_WRONLY)` and store JSON metadata (`target`, `pid`, `client`, `acquired_at`, `ttl_seconds`). Dead PIDs (reusing `_pid_alive` from [[src:wikiknowledge/kbctl|kbctl]]) and expired TTL locks are swept automatically. On contention, mutating tools return a clear error naming the holding client and PID rather than clobbering the file.

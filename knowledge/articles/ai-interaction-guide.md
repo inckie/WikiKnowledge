@@ -3,7 +3,7 @@ categories:
 - user-manual
 created: '2026-06-21T10:10:00+00:00'
 id: ai-interaction-guide
-modified: '2026-11-05T04:01:56.502781+00:00'
+modified: '2026-12-23T04:18:24.394153+00:00'
 tags:
 - ai
 - mcp
@@ -75,6 +75,8 @@ When adding or updating knowledge, you must adhere strictly to the **Three Tiers
 1. **Human Functional Requirements** (The "What"): Belongs in the Wiki.
 2. **Implementation Overview** (The "Broad Stroke"): Belongs in Wiki Category Overviews.
 3. **Source Code Articles** (The "How"): Belongs embedded directly in the source code.
+
+In a software project, laws and requirements at the top govern the code below. Read [[project-constitution|Project Constitution and Laws]] before changing such a project, and [[top-down-waves|Top-Down Waves]] before changing one of its laws.
 
 For detailed instructions on how to document the 3rd tier and properly embed metadata in code, you **MUST** read the [[ai-source-code-annotations|AI Source Code Annotations Guide]] before proceeding.
 

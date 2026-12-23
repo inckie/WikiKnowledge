@@ -2,7 +2,7 @@
 categories: []
 created: '2026-06-20T02:02:12.540707+00:00'
 id: overview
-modified: '2026-12-23T00:39:04.565595+00:00'
+modified: '2026-12-23T04:18:24.399043+00:00'
 tags:
 - documentation
 - overview
@@ -75,7 +75,7 @@ There is also a visualization of the graph, which allows users to see the struct
 
 <!-- ai:start -->
 ### [[user-manual|User & AI Authoring Manual]]
-The definitive guide for humans and AI agents on how to interact with, format, and author content within the WikiKnowledge system (includes MCP settings, the [[antigravity-plugin|Antigravity]] and [[claude-plugin|Claude Code]] direct-disk stdio plugins, markup conventions, and interactive diagram authoring).
+The definitive guide for humans and AI agents on how to interact with, format, and author content within the WikiKnowledge system (includes MCP settings, the [[antigravity-plugin|Antigravity]] and [[claude-plugin|Claude Code]] direct-disk stdio plugins, markup conventions, interactive diagram authoring, and the principles of [[knowledge-driven-development|knowledge-driven development]]).
 
 ### [[system-architecture|System Architecture]]
 The technical implementation details of WikiKnowledge, covering the backend, in-memory index, knowledge source plugins, direct-disk multi-KB stdio MCP server, atomic lock-file coordination, and the [[antigravity-plugin|Antigravity]] and [[claude-plugin|Claude Code]] plugins.

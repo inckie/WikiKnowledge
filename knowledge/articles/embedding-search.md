@@ -115,16 +115,19 @@ knowledge/
 
 ## 4. Hybrid Ranking Algorithm
 
-When a user submits a query `GET /api/search?q=...`, WikiKnowledge executes both lexical and vector searches, merging them with a composite score:
+[[src:wikiknowledge/hybrid-search|Hybrid Search]] serves the web UI, `GET /api/search?q=...` and the MCP `search` tool. It executes both lexical and vector searches, merging them with a composite score:
 
 | Match Category | Composite Score Formula | Priority | Badge |
 |---|---|---|---|
-| **Hybrid Match** | $1.0 + \text{cosine\_similarity}$ | Highest (scores 1.20 – 1.85) | `HYBRID` (Blue) |
-| **Exact Lexical Match** | $1.0$ | High (score 1.00) | Native / Default |
+| **Hybrid Match** | $1.0 + \text{keyword\_rank} + \text{cosine\_similarity}$ | Highest | `HYBRID` (Blue) |
+| **Exact Lexical Match** | $1.0 + \text{keyword\_rank}$ | High (scores 1.00 – 2.00) | Native / Default |
 | **Pure Semantic Match** | $\text{cosine\_similarity}$ | Conceptual (scores 0.20 – 0.85) | `SEMANTIC` (Purple) |
+
+`keyword_rank` is the keyword score of the article divided by the highest one in the results, so it is between 0 and 1.
 
 - **Exact keywords boosted**: Articles that match the user's literal keywords and conceptually align with the query rise to the top.
 - **Zero-keyword discovery**: Articles discussing the topic without using the exact keywords are surfaced seamlessly instead of returning "No results".
+- **Agents**: The MCP `search` tool lists up to 25 articles that contain the words, then up to 10 that are only similar in meaning, in a section of their own. Searches whose words match no article are still logged as misses for `kb_health`. The stdio server for several knowledge bases searches by keyword only.
 - If embedding search is disabled, the system gracefully falls back to pure lexical search.
 
 ---

@@ -8,9 +8,12 @@ import pytest
 
 from wikiknowledge.core import embedding_search
 from wikiknowledge.core.embedding_search import EmbeddingSearchService
+from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
 from wikiknowledge.core.plugins.manager import SourceManager
 from wikiknowledge.core.refactor import rename_article
+from wikiknowledge.core.search_log import top_misses
+from wikiknowledge.mcp_server import create_mcp_server
 from wikiknowledge.storage.factory import create_kb, open_storage
 from wikiknowledge.storage.models import Article, ArticleMeta, ArticleType
 
@@ -218,3 +221,33 @@ async def test_nothing_runs_while_disabled(wiki):
     await wiki.save("one", "About gravity")
     assert service._update_task is None
     assert not service.cache_dir.exists()
+
+
+async def mcp_search(wiki, service, query):
+    mcp = create_mcp_server(
+        wiki.storage, wiki.index, KnowledgeGraph(wiki.index), wiki.sources, embedding_service=service
+    )
+    return (await mcp.call_tool("search", {"query": query}))[0][0].text
+
+
+async def test_mcp_search_adds_articles_with_a_similar_meaning(wiki):
+    service = await wiki.service()
+    await settled(service)
+    encode = service._model.encode
+    service._model.encode = lambda texts: encode([t.replace("song", "music") for t in texts])
+
+    text = await mcp_search(wiki, service, "song")
+    assert text.startswith("No article contains the words of 'song'.")
+    assert "Similar in meaning" in text and "two:" in text and "one:" not in text
+    assert top_misses(wiki.path) == [("song", 1, 1)]
+
+    await wiki.save("three", "A song")
+    text = await mcp_search(wiki, service, "song")
+    words, meaning = text.split("Similar in meaning")
+    assert "three:" in words and "two:" in meaning
+
+
+async def test_mcp_search_is_by_keyword_when_disabled(wiki):
+    service = await wiki.service(enabled=False)
+    assert await mcp_search(wiki, service, "song") == "No results for 'song'."
+    assert "two:" in await mcp_search(wiki, service, "music")

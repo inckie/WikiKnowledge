@@ -59,7 +59,7 @@ Your primary interface to the knowledge base is through MCP tools. Use them to e
 
 5.  **`get_backlinks(article_id)`**: Discover which other articles reference the current one. This is a powerful tool for understanding context and relationships.
 
-6.  **`search(query)`**: Use for broad, full-text searches when you don't know where to start.
+6.  **`search(query)`**: Use for broad, full-text searches when you don't know where to start. If the knowledge base has [[embedding-search|embedding search]] enabled, a question in plain language works too.
 
 7.  **`list_resources()` / `get_resource(resource_id)`**: Discover what images, diagrams, or other binary files are already uploaded in the knowledge base and retrieve their metadata or content.
 

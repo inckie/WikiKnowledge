@@ -20,8 +20,8 @@ from wikiknowledge.core.article_content import is_virtual, load_for_edit, read_a
 from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.history import diff_revision, restore_revision
 from wikiknowledge.core.locks import KBLockManager, LockError
+from wikiknowledge.core.hybrid_search import hybrid_search
 from wikiknowledge.core.search_log import record_miss, top_misses
-from wikiknowledge.core.text_search import lexical_search
 from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
 from wikiknowledge.storage.base import (
     EditConflictError,
@@ -60,11 +60,13 @@ def create_mcp_server(
     graph: KnowledgeGraph,
     source_manager,
     client_name: str = "wikiknowledge",
+    embedding_service=None,
 ) -> FastMCP:
     """Create an MCP server with tools for knowledge base access.
 
     This server is mounted on the FastAPI app and allows AI agents
     (via IDE integration) to read, write, and query articles.
+    With an `embedding_service`, `search` also finds articles by meaning.
     """
 
     mcp = _KnowledgeMCP(
@@ -573,26 +575,41 @@ def create_mcp_server(
 
     @mcp.tool()
     async def search(query: str) -> str:
-        """Ranked keyword search across article titles, ids, tags and bodies,
+        """Ranked search across article titles, ids, tags and bodies,
         including connected sources (src:/gdrive:).
 
         Every word must match (any order); if nothing matches all words, the
         articles matching the most words are returned, marked as partial.
         Code identifiers and error strings work as queries.
         Returns the best 25 article IDs with titles and a matching line.
+
+        If semantic search is enabled for the knowledge base, up to 10 articles
+        that are close in meaning but do not contain the words are listed after
+        that, so a question in plain language works too.
         """
-        hits, partial = await lexical_search(query, storage, index, source_manager, limit=25)
-        record_miss(_get_kb_dir(), query, len(hits), partial)
-        if not hits:
+        results, partial = await hybrid_search(query, storage, index, source_manager, embedding_service)
+        by_word = [r for r in results if r.match_type != "semantic"]
+        by_meaning = [r for r in results if r.match_type == "semantic"][:10]
+        # Words nobody used yet are worth reporting even if something similar exists.
+        record_miss(_get_kb_dir(), query, len(by_word), partial)
+        if not results:
             return f"No results for '{query}'."
 
-        kind = "partial matches (no article has every word)" if partial else "matches"
-        lines = [f"Search results for '{query}' — top {len(hits)} {kind}:\n"]
-        for h in hits:
-            m = h.meta
-            lines.append(f"- [{m.type.value}] {m.id}: \"{m.title}\"")
-            if h.snippet:
-                lines.append(f"    > {h.snippet}")
+        def describe(found):
+            for r in found:
+                yield f"- [{r.meta.type.value}] {r.meta.id}: \"{r.meta.title}\""
+                if r.snippet:
+                    yield f"    > {r.snippet}"
+
+        lines = []
+        if by_word:
+            by_word = by_word[:25]
+            kind = "partial matches (no article has every word)" if partial else "matches"
+            lines += [f"Search results for '{query}' — top {len(by_word)} {kind}:\n", *describe(by_word)]
+        else:
+            lines.append(f"No article contains the words of '{query}'.")
+        if by_meaning:
+            lines += ["\nSimilar in meaning, without the words:\n", *describe(by_meaning)]
         return "\n".join(lines)
 
     @mcp.tool()

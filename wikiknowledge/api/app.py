@@ -156,9 +156,11 @@ storage = open_storage(KNOWLEDGE_DIR)
 index = KnowledgeIndex()
 graph = KnowledgeGraph(index)
 source_manager = SourceManager(KNOWLEDGE_DIR)
-mcp_server = create_mcp_server(storage, index, graph, source_manager)
-ai_service = AIService(KNOWLEDGE_DIR)
 embedding_service = EmbeddingSearchService(KNOWLEDGE_DIR)
+mcp_server = create_mcp_server(
+    storage, index, graph, source_manager, embedding_service=embedding_service
+)
+ai_service = AIService(KNOWLEDGE_DIR)
 
 
 @asynccontextmanager

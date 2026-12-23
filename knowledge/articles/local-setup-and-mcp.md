@@ -118,7 +118,7 @@ Once configured, the AI agent gains access to the following functions:
 - `get_backlinks(article_id)`: Retrieve a list of all articles linking to the requested ID.
 - `get_category_members(category_id)`: List all articles nested within a given category.
 - `get_category_status(category_id)`: Check if a category article's summary is outdated ('dirty') relative to its members.
-- `search(query)`: Run full-text search across titles, tags, and contents.
+- `search(query)`: Run full-text search across titles, tags, and contents. With [[embedding-search|embedding search]] enabled, it also lists articles that are similar in meaning.
 - `kb_health(max_kb)`: Maintenance report covering load errors, broken wiki-links, unlinked native articles, oversized leaf articles, and frequent search misses.
 - `get_all_tags()`: Fetch all tags along with their usage counts.
 - `rebuild_index()`: Rebuild the in-memory knowledge index from disk and configured source plugins.

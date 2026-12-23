@@ -294,7 +294,10 @@ async def upload_resource(
         modified=now,
     )
 
-    saved_meta = await storage.save_resource(resource_id, data, meta)
+    try:
+        saved_meta = await storage.save_resource(resource_id, data, meta)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
     # Update index
     index.rebuild_resource(resource_id, saved_meta)

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import logging
 import sys
 from dataclasses import dataclass
@@ -70,12 +69,6 @@ class _ComponentProxy:
             raise RuntimeError(_NO_ACTIVE_KB_ERROR)
         attr = object.__getattribute__(self, "_attr")
         return getattr(getattr(active, attr), name)
-
-
-def _load_raw_config(config_path: Path) -> dict[str, Any]:
-    if not config_path.exists():
-        return {"knowledge_bases": {}}
-    return json.loads(config_path.read_text(encoding="utf-8"))
 
 
 def _server_status(kb: kbctl.KnowledgeBase) -> str:
@@ -264,57 +257,23 @@ class KBSessionManager:
 
         return entries
 
-    def _register_in_config(self, name: str, kb_dir: Path) -> int:
-        raw = _load_raw_config(self.config_path)
-        kbs_dict = raw.setdefault("knowledge_bases", {})
-
-        # If already registered by path, keep existing port/name.
-        target = kb_dir.resolve()
-        base = self.config_path.resolve().parent
-        for existing_name, entry in kbs_dict.items():
-            raw_dir = entry.get("kb_dir") or ""
-            existing_resolved = (base / raw_dir).resolve() if raw_dir else (base / "knowledge").resolve()
-            if existing_resolved == target:
-                return int(entry["port"])
-
-        existing_ports = [
-            int(entry["port"])
-            for entry in kbs_dict.values()
-            if "port" in entry
-        ]
-        next_port = max(existing_ports, default=8000) + 1
-
-        # Avoid clobbering an unrelated entry with the same name.
-        final_name = name
-        suffix = 2
-        while final_name in kbs_dict:
-            final_name = f"{name}-{suffix}"
-            suffix += 1
-
-        kbs_dict[final_name] = {
-            "kb_dir": str(target),
-            "port": next_port,
-        }
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        self.config_path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
-        return next_port
-
     async def init_kb(
         self,
         path: str,
         name: str | None = None,
         title: str | None = None,
         register: bool = False,
+        backend: str | None = None,
     ) -> tuple[ActiveKB, bool, int | None]:
         """Create a new WikiKnowledge directory structure, seed overview, and activate it."""
         kb_dir = Path(path).expanduser().resolve()
         kb_name = name or kb_dir.name
-        seeded = create_kb(kb_dir, title or f"{kb_name} Knowledge Base")
+        seeded = await create_kb(kb_dir, title or f"{kb_name} Knowledge Base", backend)
         KBLockManager(kb_dir, client=self.client_name).ensure_locks_dir()
 
         registered_port: int | None = None
         if register:
-            registered_port = self._register_in_config(kb_name, kb_dir)
+            registered_port = kbctl.register(self.config_path, kb_name, kb_dir).port
 
         # config.json may hold a different name (already registered, or suffixed).
         registered = _find_config_kb_for_dir(self.config_path, kb_dir)
@@ -388,6 +347,7 @@ def create_stdio_mcp_server(
         name: str | None = None,
         title: str | None = None,
         register: bool = False,
+        backend: str | None = None,
     ) -> str:
         """Create a new WikiKnowledge knowledge base on disk, seed categories/overview.md, and activate it.
 
@@ -396,10 +356,12 @@ def create_stdio_mcp_server(
             name: Optional short name for the KB (defaults to directory name).
             title: Optional title for the seeded overview article.
             register: If True, also add an entry to config.json with the next free port for web UI access.
+            backend: 'markdown' for a folder of files (default), or 'sqlite' for a single database
+                with revision history, meant for a stand-alone KB that several agents edit.
         """
         try:
             active, seeded, port = await mgr.init_kb(
-                path=path, name=name, title=title, register=register
+                path=path, name=name, title=title, register=register, backend=backend
             )
         except Exception as e:
             return f"Error initializing knowledge base at '{path}': {e}"

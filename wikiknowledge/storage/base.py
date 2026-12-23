@@ -4,7 +4,7 @@
 :wk-tags: architecture, storage, abstraction, backend, python
 :wk-categories: system-architecture
 
-The storage abstraction layer provides a uniform interface for reading, writing, and querying articles regardless of the underlying storage mechanism. The initial implementation uses markdown files on disk, but the abstraction is designed so that alternative backends (e.g., MongoDB, SQLite) can be swapped in without changing the rest of the system.
+The storage abstraction layer provides a uniform interface for reading, writing, and querying articles regardless of the underlying storage mechanism. Articles are kept as markdown files on disk or in a SQLite database, and other backends can be added without changing the rest of the system.
 
 The REST API, the MCP tools and the index use only this interface. `open_storage(kb_dir)` in `wikiknowledge/storage/factory.py` is the one place that picks a backend, and `create_kb(kb_dir, title)` next to it sets up an empty knowledge base.
 
@@ -56,9 +56,19 @@ The `StorageBackend` base class defines the contract. Every backend also has two
 | `rename_resource(old_id, new_id)` | Rename a resource and its file |
 | `delete_resource(id)` | Remove a resource file and its sidecar from storage |
 
+### Changes by Several Clients
+
+- `transaction(message)` groups changes so that they are saved together or not at all. Renaming an article uses it for the link updates in other articles. The markdown backend saves each file on its own
+- `EditConflictError` means that an edit started from an outdated version. `load_for_edit()` in `wikiknowledge/core/article_content.py` raises it when the `base_modified` time sent by a client is not the current `modified` time, and a backend with revisions also checks inside its own transaction
+- `edit_author` names the client that makes the change
+
+## Choosing a Backend
+
+A knowledge base is always a folder. If it holds a `kb.sqlite` file, `open_storage` returns the [[src:wikiknowledge/sqlite-storage|SQLite backend]], otherwise the markdown backend. Markdown is the default for new knowledge bases, and it fits those that live next to source code in git. SQLite fits stand-alone ones that several agents edit through one server.
+
 ## Markdown Backend
 
-The `MarkdownStorageBackend` is the first concrete implementation. It maps directly to the filesystem:
+The `MarkdownStorageBackend` is the default implementation. It maps directly to the filesystem:
 
 ```
 knowledge/
@@ -113,13 +123,14 @@ When an article is saved:
 The abstraction is designed to support:
 
 - **MongoDB** — frontmatter fields become document fields, content stored as a text field, categories and tags become indexed arrays
-- **SQLite** — embedded database with revision history for a multiuser web deployment. The storage core exists as an experiment in [[src:wikiknowledge/sqlite-revision-store|sqlite-revision-store]], and an adapter to this interface is still missing
 - **Git-backed** — wraps the markdown backend with automatic git commits on every save
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from contextlib import AbstractContextManager, nullcontext
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -132,6 +143,21 @@ from wikiknowledge.storage.models import (
     ResourceMeta,
     WikiLink,
 )
+
+
+# Name of the client that makes the current change, for backends that keep history.
+edit_author: ContextVar[str] = ContextVar("edit_author", default="web")
+
+
+class EditConflictError(Exception):
+    """An edit started from a version that is no longer the latest."""
+
+    def __init__(self, article_id: str) -> None:
+        self.article_id = article_id
+        super().__init__(
+            f"'{article_id}' was changed by someone else after you read it. "
+            f"Read it again and redo the edit on the latest version."
+        )
 
 
 @dataclass
@@ -172,6 +198,16 @@ class StorageBackend(ABC):
     async def index_snapshot(self) -> IndexSnapshot:
         """Return metadata and outgoing links of all articles and resources."""
 
+    # --- Grouping changes ---
+
+    def transaction(self, message: str) -> AbstractContextManager:
+        """Save all changes made inside the `with` block together, or none of them.
+
+        Await nothing but this backend inside the block. A backend without
+        transactions saves each change on its own.
+        """
+        return nullcontext()
+
     # --- Article CRUD ---
 
     @abstractmethod
@@ -194,7 +230,11 @@ class StorageBackend(ABC):
 
     @abstractmethod
     async def save_article(self, article: Article) -> ArticleMeta:
-        """Create or update an article. Returns updated metadata."""
+        """Create or update an article. Returns updated metadata.
+
+        Raises:
+            EditConflictError: If the article carries an outdated revision.
+        """
 
     @abstractmethod
     async def rename_article(self, old_id: str, article: Article) -> ArticleMeta:

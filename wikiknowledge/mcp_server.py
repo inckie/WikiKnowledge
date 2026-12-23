@@ -16,19 +16,36 @@ import diff_match_patch as dmp_module
 
 from mcp.server.fastmcp import FastMCP
 
-from wikiknowledge.core.article_content import is_virtual, read_article
+from wikiknowledge.core.article_content import is_virtual, load_for_edit, read_article
 from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.locks import KBLockManager, LockError
 from wikiknowledge.core.search_log import record_miss, top_misses
 from wikiknowledge.core.text_search import lexical_search
 from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
-from wikiknowledge.storage.base import StorageBackend
+from wikiknowledge.storage.base import EditConflictError, StorageBackend, edit_author
 from wikiknowledge.storage.models import (
     Article,
     ArticleMeta,
     ArticleType,
     ResourceMeta,
 )
+
+
+class _KnowledgeMCP(FastMCP):
+    """FastMCP that records which client makes a change."""
+
+    default_author = "mcp"
+
+    async def call_tool(self, name, arguments):
+        try:
+            author = self.get_context().session.client_params.clientInfo.name
+        except (AttributeError, ValueError):
+            author = self.default_author
+        token = edit_author.set(author)
+        try:
+            return await super().call_tool(name, arguments)
+        finally:
+            edit_author.reset(token)
 
 
 def create_mcp_server(
@@ -44,7 +61,7 @@ def create_mcp_server(
     (via IDE integration) to read, write, and query articles.
     """
 
-    mcp = FastMCP(
+    mcp = _KnowledgeMCP(
         "WikiKnowledge",
         instructions=(
             "WikiKnowledge is a hierarchical knowledge graph system built over "
@@ -55,6 +72,8 @@ def create_mcp_server(
             "Use these tools to read, create, update, and query articles."
         ),
     )
+    mcp.default_author = client_name
+
     def _get_kb_dir() -> Path | None:
         # Local folder of the KB; None when no KB is active (and for mocks in tests).
         # Resolved dynamically so proxied/switchable backends return the active KB dir.
@@ -154,6 +173,7 @@ def create_mcp_server(
         tags: list[str],
         categories: list[str],
         content: str,
+        base_modified: str | None = None,
     ) -> str:
         """Create or update an article.
 
@@ -164,6 +184,8 @@ def create_mcp_server(
             tags: List of freeform tags.
             categories: List of category article IDs this article belongs to.
             content: Markdown body content (without frontmatter).
+            base_modified: When replacing an article, the `modified` value from your
+                get_article call. The save is refused if someone changed the article since.
 
         Returns confirmation with the saved article ID.
         """
@@ -177,10 +199,14 @@ def create_mcp_server(
 
                 # Preserve original created timestamp if updating
                 created = datetime.now(timezone.utc)
+                revision = None
+                if is_new and base_modified:
+                    return f"Error: Article '{article_id}' not found. It was deleted or renamed after you read it."
                 if not is_new:
                     try:
-                        existing = await storage.get_article(article_id)
+                        existing = await load_for_edit(storage, article_id, base_modified)
                         created = existing.meta.created
+                        revision = existing.revision
                     except KeyError:
                         pass
 
@@ -195,13 +221,14 @@ def create_mcp_server(
                         modified=datetime.now(timezone.utc),
                     ),
                     content=content,
+                    revision=revision,
                 )
 
                 meta = await storage.save_article(article)
                 index.rebuild_article(article_id, meta, content)
                 if lock_mgr:
                     lock_mgr.bump_revision()
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
 
         action = "Created" if is_new else "Updated"
@@ -216,6 +243,7 @@ def create_mcp_server(
         categories: list[str] | None = None,
         content: str | None = None,
         content_patches: str | None = None,
+        base_modified: str | None = None,
     ) -> str:
         """Update an existing article using partial metadata, full content replacement, or diff-match-patch patches.
 
@@ -227,6 +255,9 @@ def create_mcp_server(
             categories: List of category article IDs (optional).
             content: Entire new Markdown body content (optional).
             content_patches: Patches in standard diff-match-patch text format (optional).
+            base_modified: The `modified` value from your get_article call (optional). The
+                update is refused if someone changed the article since. Always pass it with
+                `content`, because that replaces the whole body.
 
         Returns confirmation of the update.
         """
@@ -277,7 +308,7 @@ def create_mcp_server(
         try:
             with (lock_mgr.lock_article(article_id) if lock_mgr else nullcontext()):
                 try:
-                    existing = await storage.get_article(article_id)
+                    existing = await load_for_edit(storage, article_id, base_modified)
                 except KeyError:
                     return f"Error: Article '{article_id}' not found"
 
@@ -307,7 +338,7 @@ def create_mcp_server(
                 index.rebuild_article(article_id, meta, existing.content)
                 if lock_mgr:
                     lock_mgr.bump_revision()
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
 
         return f"Updated article '{article_id}'"
@@ -323,7 +354,7 @@ def create_mcp_server(
                 if lock_mgr:
                     lock_mgr.bump_revision()
             return f"Deleted article '{article_id}'"
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
         except KeyError:
             return f"Error: Article '{article_id}' not found"
@@ -338,7 +369,8 @@ def create_mcp_server(
         categories: list[str] | None = None,
         content: str | None = None,
         content_patches: str | None = None,
-        update_links: bool = True
+        update_links: bool = True,
+        base_modified: str | None = None,
     ) -> str:
         """Rename an article and optionally update all references to it globally.
         
@@ -352,6 +384,8 @@ def create_mcp_server(
             content: Optional new content (full replacement).
             content_patches: Optional patches string in diff-match-patch format.
             update_links: Whether to update all wiki links and category references globally.
+            base_modified: The `modified` value from your get_article call (optional). The
+                move is refused if someone changed the article since.
         """
         from wikiknowledge.core.refactor import rename_article
         lock_mgr = _get_lock_manager()
@@ -366,11 +400,11 @@ def create_mcp_server(
             }
             updates = {k: v for k, v in updates.items() if v is not None}
             with (lock_mgr.lock_kb() if lock_mgr else nullcontext()):
-                await rename_article(storage, index, article_id, new_id, updates, update_links)
+                await rename_article(storage, index, article_id, new_id, updates, update_links, base_modified)
                 if lock_mgr:
                     lock_mgr.bump_revision()
             return f"Moved article '{article_id}' to '{new_id}'"
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
         except KeyError:
             return f"Error: Article '{article_id}' not found"
@@ -398,7 +432,7 @@ def create_mcp_server(
                 if lock_mgr:
                     lock_mgr.bump_revision()
             return f"Moved resource '{resource_id}' to '{new_id}'"
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
         except KeyError:
             return f"Error: Resource '{resource_id}' not found"

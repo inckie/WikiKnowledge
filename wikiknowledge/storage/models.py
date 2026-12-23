@@ -48,6 +48,9 @@ class Article(BaseModel):
     """Full article: metadata + markdown body content."""
     meta: ArticleMeta
     content: str = ""
+    # Set by backends with history when they read an article. Saving an article
+    # that carries it fails if someone else has saved a newer revision since.
+    revision: Optional[int] = Field(default=None, exclude=True)
 
     @property
     def id(self) -> str:

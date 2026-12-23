@@ -9,7 +9,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 import diff_match_patch as dmp_module
 
-from wikiknowledge.core.article_content import read_article
+from wikiknowledge.core.article_content import load_for_edit, read_article
+from wikiknowledge.storage.base import EditConflictError
 from wikiknowledge.storage.models import Article, ArticleMeta, ArticleType
 
 router = APIRouter(tags=["articles"])
@@ -35,6 +36,7 @@ class ArticleUpdateRequest(BaseModel):
     categories: Optional[list[str]] = None
     content: Optional[str] = None
     content_patches: Optional[str] = None
+    base_modified: Optional[str] = None  # `modified` of the version the edit started from
 
 class ArticleMoveRequest(ArticleUpdateRequest):
     """Request body for moving/renaming an existing article."""
@@ -266,11 +268,13 @@ async def update_article(
     index = request.app.state.index
 
     try:
-        existing = await storage.get_article(article_id)
+        existing = await load_for_edit(storage, article_id, body.base_modified)
     except KeyError:
         raise HTTPException(
             status_code=404, detail=f"Article '{article_id}' not found"
         )
+    except EditConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
     # Apply metadata updates
     if body.title is not None:
@@ -304,7 +308,10 @@ async def update_article(
                 detail=f"Failed to parse or apply patches: {e}"
             )
 
-    meta = await storage.save_article(existing)
+    try:
+        meta = await storage.save_article(existing)
+    except EditConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
     # Update index
     index.rebuild_article(article_id, meta, existing.content)
@@ -322,16 +329,16 @@ async def move_article(
     from wikiknowledge.core.refactor import rename_article
 
     try:
-        updates = body.model_dump(exclude_unset=True, exclude={"new_id", "update_links"})
+        updates = body.model_dump(exclude_unset=True, exclude={"new_id", "update_links", "base_modified"})
         meta = await rename_article(
-            storage, index, article_id, body.new_id, updates, body.update_links
+            storage, index, article_id, body.new_id, updates, body.update_links, body.base_modified
         )
         return _meta_to_response(meta)
     except KeyError:
         raise HTTPException(
             status_code=404, detail=f"Article '{article_id}' not found"
         )
-    except ValueError as e:
+    except (ValueError, EditConflictError) as e:
         raise HTTPException(
             status_code=409, detail=str(e)
         )

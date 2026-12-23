@@ -6,6 +6,7 @@ come from the source manager. This is the one place that knows the split.
 
 import logging
 
+from wikiknowledge.storage.base import EditConflictError
 from wikiknowledge.storage.models import Article, ArticleMeta
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,18 @@ async def read_article(article_id: str, storage, index, source_manager) -> Artic
     if not meta:
         raise KeyError(article_id)
     return Article(meta=meta, content=await source_manager.get_article_content(article_id))
+
+
+async def load_for_edit(storage, article_id: str, base_modified: str | None) -> Article:
+    """Read an article that is about to be changed.
+
+    `base_modified` is the `modified` time of the version the client started
+    from. Raises EditConflictError if that is not the current version.
+    """
+    article = await storage.get_article(article_id)
+    if base_modified and base_modified != article.meta.modified.isoformat():
+        raise EditConflictError(article_id)
+    return article
 
 
 async def collect_article_texts(storage, index, source_manager) -> list[tuple[ArticleMeta, str]]:

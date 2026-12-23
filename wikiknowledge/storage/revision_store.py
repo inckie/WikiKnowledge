@@ -4,7 +4,7 @@
 :wk-tags: python, sqlite, storage, revisions, history
 :wk-categories: system-architecture
 
-Experimental SQLite store that keeps the latest version of every file as plain text and its history as reverse diff-match-patch deltas. It is the storage core for a future multiuser web backend. It does not implement the [[src:wikiknowledge/storage-abstraction|StorageBackend]] interface yet, and the application does not use it.
+SQLite store that keeps the latest version of every file as plain text and its history as reverse diff-match-patch deltas. It knows nothing about articles: the [[src:wikiknowledge/sqlite-storage|SQLite storage backend]] builds on it.
 
 ## Tables
 
@@ -121,6 +121,7 @@ class IntegrityError(Exception):
 
 @dataclass(frozen=True)
 class Node:
+    id: int
     guid: str
     path: str
     deleted: bool
@@ -183,10 +184,11 @@ class RevisionStore:
         """Open or create the database.
 
         Every `snapshot_interval`-th revision of a node is kept as full text,
-        which limits how many deltas a read of an old revision applies.
+        which limits how many deltas a read of an old revision applies. The
+        store may move between threads, but only one may use it at a time.
         """
         self.snapshot_interval = snapshot_interval
-        self.db = sqlite3.connect(str(db_path), isolation_level=None, timeout=30)
+        self.db = sqlite3.connect(str(db_path), isolation_level=None, timeout=30, check_same_thread=False)
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.execute("BEGIN IMMEDIATE")
@@ -234,24 +236,29 @@ class RevisionStore:
 
     def get_node(self, guid: str) -> Node:
         row = self.db.execute(
-            "SELECT guid, path, deleted, head_rev FROM node WHERE guid = ?", (guid,)
+            "SELECT id, guid, path, deleted, head_rev FROM node WHERE guid = ?", (guid,)
         ).fetchone()
         if row is None:
             raise KeyError(f"Node '{guid}' not found")
-        return Node(row[0], row[1], bool(row[2]), row[3])
+        return Node(row[0], row[1], row[2], bool(row[3]), row[4])
 
-    def resolve(self, path: str) -> Node:
-        """Find a live node by its current path, or by a path it used to have."""
+    def find(self, path: str) -> Optional[Node]:
+        """Find a live node by its current path."""
         row = self.db.execute(
             "SELECT guid FROM node WHERE path = ? AND deleted = 0", (path,)
         ).fetchone()
-        if row is None:
-            row = self.db.execute(
-                """SELECT n.guid FROM revision r JOIN node n ON n.id = r.node_id
-                   WHERE r.path = ? AND n.deleted = 0
-                   ORDER BY r.changeset_id DESC LIMIT 1""",
-                (path,),
-            ).fetchone()
+        return self.get_node(row[0]) if row else None
+
+    def resolve(self, path: str) -> Node:
+        """Find a live node by its current path, or by a path it used to have."""
+        if node := self.find(path):
+            return node
+        row = self.db.execute(
+            """SELECT n.guid FROM revision r JOIN node n ON n.id = r.node_id
+               WHERE r.path = ? AND n.deleted = 0
+               ORDER BY r.changeset_id DESC LIMIT 1""",
+            (path,),
+        ).fetchone()
         if row is None:
             raise KeyError(f"'{path}' not found")
         return self.get_node(row[0])
@@ -267,15 +274,15 @@ class RevisionStore:
 
     def list_nodes(self) -> list[Node]:
         rows = self.db.execute(
-            "SELECT guid, path, head_rev FROM node WHERE deleted = 0 ORDER BY path"
+            "SELECT id, guid, path, head_rev FROM node WHERE deleted = 0 ORDER BY path"
         )
-        return [Node(guid, path, False, rev) for guid, path, rev in rows]
+        return [Node(node_id, guid, path, False, rev) for node_id, guid, path, rev in rows]
 
     # --- Reading ---
 
     def read(self, guid: str, rev: Optional[int] = None) -> bytes:
         """Return the content of a node, by default the latest."""
-        with self._snapshot():
+        with self.snapshot():
             return self._read(guid, rev)
 
     def _read(self, guid: str, rev: Optional[int]) -> bytes:
@@ -316,7 +323,7 @@ class RevisionStore:
         return {path: (guid, rev) for path, guid, rev, op in rows if op != "delete"}
 
     @contextmanager
-    def _snapshot(self) -> Iterator[None]:
+    def snapshot(self) -> Iterator[None]:
         """Keep several reads consistent while other connections write."""
         if self.db.in_transaction:
             yield

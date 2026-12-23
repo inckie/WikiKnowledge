@@ -7,6 +7,7 @@ const Editor = {
     _tagInput: null,
     _categoryInput: null,
     _currentArticleId: null,
+    _baseModified: null,
     _isNew: false,
 
     /**
@@ -51,6 +52,7 @@ const Editor = {
 
         try {
             const article = await API.fetchArticle(articleId);
+            this._baseModified = article.modified;
             document.getElementById('editor-title-label').textContent = `Edit: ${article.title}`;
 
             this._renderMetaPanel(article);
@@ -268,7 +270,11 @@ const Editor = {
                 await API.createArticle({ id, title, type, tags, categories, content });
                 Utils.toast(`Created "${title}"`, 'success');
             } else {
-                await API.updateArticle(this._currentArticleId, { title, type, tags, categories, content });
+                const saved = await API.updateArticle(this._currentArticleId, {
+                    title, type, tags, categories, content,
+                    base_modified: this._baseModified,
+                });
+                this._baseModified = saved.modified;
                 Utils.toast(`Saved "${title}"`, 'success');
             }
             return true;

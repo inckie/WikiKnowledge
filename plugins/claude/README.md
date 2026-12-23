@@ -33,4 +33,4 @@ A marketplace added from a local path loads the plugin in place, so edits under 
 
 - The on-disk format (`articles/`, `categories/`, `media/`) is identical to the FastAPI web app (`kb_manager.py` / `kbctl`).
 - Ad-hoc KBs created with `init_kb` work immediately over stdio; pass `register=True` to also add them to `config.json` with the next free port so they show up in `kb_manager.py`.
-- Writes coordinate via atomic lock files under `<kb_dir>/.locks/` and bump `.locks/kb.rev`. This repository ignores `.locks/` in git; add it to `.gitignore` in any other repository that holds a knowledge base. If a web server is running for the same KB, `use_kb` warns that the UI may need a refresh/rescan to see direct-disk edits.
+- Writes coordinate via atomic lock files under `<kb_dir>/.locks/` and bump `.locks/kb.rev`. The folder contains its own `.gitignore`, so it never shows up in git. If a web server is running for the same KB, `use_kb` warns that the UI may need a refresh/rescan to see direct-disk edits.

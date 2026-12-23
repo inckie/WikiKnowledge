@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import pytest
 
 from wikiknowledge.core.locks import KBLockManager
+from wikiknowledge.storage.models import ArticleMeta, ArticleType
 from wikiknowledge.tools.mcp_stdio import create_stdio_mcp_server
 
 
@@ -161,3 +162,56 @@ async def test_external_revision_bump_triggers_reload(tmp_path, monkeypatch):
     assert "loaded/reloaded" in out
     article = await _call(mcp, "get_article", {"article_id": "external"})
     assert "Hello from disk." in article
+
+
+@pytest.mark.asyncio
+async def test_opening_registered_kb_by_path_uses_its_configured_name(tmp_path, monkeypatch):
+    monkeypatch.setattr("wikiknowledge.tools.mcp_stdio._server_status", lambda kb: "stopped")
+    kb_dir = tmp_path / "repo" / "knowledge"
+    kb_dir.mkdir(parents=True)
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        json.dumps({"knowledge_bases": {"BattleAR": {"kb_dir": str(kb_dir), "port": 8010}}}),
+        encoding="utf-8",
+    )
+    mcp, _ = create_stdio_mcp_server(config_path=config_path, client_name="test-plugin")
+
+    assert "Active knowledge base: 'BattleAR'" in await _call(mcp, "use_kb", {"kb": str(kb_dir)})
+
+
+@pytest.mark.asyncio
+async def test_reopening_unregistered_kb_by_path_keeps_its_name(tmp_path):
+    kb_dir = tmp_path / "knowledge"
+    mcp, _ = create_stdio_mcp_server(
+        config_path=tmp_path / "config.json", client_name="test-plugin"
+    )
+    await _call(mcp, "init_kb", {"path": str(kb_dir), "name": "Notes"})
+
+    assert "Active knowledge base: 'Notes'" in await _call(mcp, "use_kb", {"kb": str(kb_dir)})
+
+
+@pytest.mark.asyncio
+async def test_source_articles_are_explained_in_counts(tmp_path):
+    kb_dir = tmp_path / "knowledge"
+    mcp, mgr = create_stdio_mcp_server(
+        config_path=tmp_path / "config.json", client_name="test-plugin"
+    )
+    await _call(mcp, "init_kb", {"path": str(kb_dir), "name": "Notes"})
+    assert "Not listed" not in await _call(mcp, "list_articles")
+
+    meta = ArticleMeta(
+        id="src:demo/thing",
+        title="Thing",
+        type=ArticleType.LEAF,
+        tags=["code"],
+        categories=["overview"],
+    )
+    mgr.active.index.rebuild_article(meta.id, meta, "")
+
+    opened = await _call(mcp, "use_kb", {"kb": str(kb_dir)})
+    assert "2 article(s): 1 native, 1 from sources" in opened
+    assert "Not listed: 1 matching" in await _call(mcp, "list_articles")
+    only_source = await _call(mcp, "list_articles", {"tag": "code"})
+    assert only_source.startswith("No articles found.")
+    assert "Not listed: 1 matching" in only_source
+    assert "Not listed" not in await _call(mcp, "list_articles", {"article_type": "category"})

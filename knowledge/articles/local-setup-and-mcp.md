@@ -3,7 +3,7 @@ categories:
 - system-architecture
 created: '2026-06-20T02:14:00+00:00'
 id: local-setup-and-mcp
-modified: '2026-12-23T00:21:07.474712+00:00'
+modified: '2026-12-23T00:39:04.565595+00:00'
 tags:
 - setup
 - deployment
@@ -96,7 +96,7 @@ The same direct-on-disk server, packaged for Claude Code in `plugins/claude/`. T
 
 Once configured, the AI agent gains access to the following functions:
 - `get_article(article_id)`: Read a full article with its YAML frontmatter metadata and markdown content.
-- `list_articles(article_type, tag, category)`: Query, search, and filter matching articles.
+- `list_articles(article_type, tag, category)`: List native articles, filtered by type, tag, or category. Matching articles from connected sources (`src:`/`gdrive:`) are counted in a note, not listed.
 - `save_article(article_id, title, article_type, tags, categories, content)`: Create or update articles programmatically.
 - `update_article(article_id, title, article_type, tags, categories, content, content_patches)`: Update an existing article using partial metadata, full content replacement, or diff-match-patch patches.
 - `delete_article(article_id)`: Delete articles.

@@ -4,7 +4,7 @@ categories:
 - user-manual
 created: '2026-12-22T11:56:58.502637+00:00'
 id: antigravity-plugin
-modified: '2026-12-23T00:21:07.474712+00:00'
+modified: '2026-12-23T00:39:04.565595+00:00'
 tags:
 - plugin
 - antigravity
@@ -109,7 +109,7 @@ Because `mcp_config.json` declares `variables`, the plugin starts disabled until
 `wikiknowledge.tools.mcp_stdio` wraps [[src:wikiknowledge/markdown-storage|Markdown Storage Backend]], `KnowledgeIndex`, `KnowledgeGraph`, and `SourceManager` behind dynamic proxies so all existing CRUD, search, resource, and health tools operate on whichever KB is active. It adds four lifecycle tools:
 
 - `list_kbs()` — lists KBs from `config.json` (plus any active unregistered KB), showing directory existence, port, web server status, and which KB is active.
-- `use_kb(kb)` — opens and activates a KB by configured name (e.g., `"FluentOS"`) **or** direct filesystem path (e.g., `"C:\\Work\\AICreature\\knowledge"`). Warns if a web server for that KB is currently running.
+- `use_kb(kb)` — opens and activates a KB by configured name (e.g., `"FluentOS"`) **or** direct filesystem path (e.g., `"C:\\Work\\AICreature\\knowledge"`). A path that is registered in `config.json` opens under its configured name. Reports how many articles are native and how many come from connected sources, and warns if a web server for that KB is currently running.
 - `init_kb(path, name=None, title=None, register=False)` — creates `articles/`, `categories/`, `media/`, and `.locks/`, seeds `categories/overview.md` with [[human-protected-blocks|human/AI markers]], and activates the new KB immediately. Passing `register=True` also adds it to `config.json` with the next free port so it appears in [[src:wikiknowledge/kb-manager|kb_manager.py]] and [[src:wikiknowledge/kbctl|kbctl]].
 - `kb_locks()` — sweeps stale locks and reports active lock files in the current KB.
 
@@ -117,7 +117,7 @@ Because `mcp_config.json` declares `variables`, the plugin starts disabled until
 
 ## 5. Parallel Access & Atomic Lock Files
 
-To coordinate concurrent processes (for example, the Antigravity plugin and the FastAPI web server) without a central daemon, `wikiknowledge/core/locks.py` (`KBLockManager`) stores readable lock files under `<kb_dir>/.locks/` (gitignored):
+To coordinate concurrent processes (for example, the Antigravity plugin and the FastAPI web server) without a central daemon, `wikiknowledge/core/locks.py` (`KBLockManager`) stores readable lock files under `<kb_dir>/.locks/`. The folder holds its own `.gitignore`, so it stays out of git in any repository:
 
 - **Per-article lock:** `.locks/articles/<safe_id>.lock` (used by `save_article`, `update_article`, and `delete_article`).
 - **KB-wide lock:** `.locks/_kb.lock` (used by `move_article` and `move_resource`, blocking article locks held by other PIDs).

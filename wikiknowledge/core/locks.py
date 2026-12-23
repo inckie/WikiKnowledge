@@ -20,6 +20,7 @@ and TTL. Stale locks (dead PID or expired TTL) are swept automatically.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import tempfile
@@ -31,6 +32,8 @@ from pathlib import Path
 from typing import Iterator
 
 from wikiknowledge.tools.kbctl import _pid_alive
+
+logger = logging.getLogger(__name__)
 
 _UNSAFE_LOCK_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 _MAX_ACQUIRE_ATTEMPTS = 3
@@ -103,6 +106,21 @@ class KBLockManager:
         self.kb_lock_path = self.locks_dir / "_kb.lock"
         self.revision_path = self.locks_dir / "kb.rev"
 
+    def ensure_locks_dir(self) -> None:
+        """Create ``.locks/`` with a ``.gitignore`` that hides it from git.
+
+        KBs live in many repositories, so the folder ignores itself instead of
+        relying on each repository's own ``.gitignore``.
+        """
+        self.locks_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            with (self.locks_dir / ".gitignore").open("x", encoding="utf-8") as f:
+                f.write("*\n")
+        except FileExistsError:
+            pass
+        except OSError as e:
+            logger.warning("Could not write %s/.gitignore: %s", self.locks_dir, e)
+
     def _article_lock_path(self, article_id: str) -> Path:
         return self.articles_dir / f"{_safe_lock_name(article_id)}.lock"
 
@@ -139,6 +157,7 @@ class KBLockManager:
             return True
 
     def _acquire_file(self, path: Path, target: str) -> dict:
+        self.ensure_locks_dir()
         path.parent.mkdir(parents=True, exist_ok=True)
         now_iso = datetime.now(timezone.utc).isoformat()
         payload = {
@@ -237,7 +256,7 @@ class KBLockManager:
 
     def bump_revision(self) -> str:
         """Atomically write a new revision token to ``.locks/kb.rev``."""
-        self.locks_dir.mkdir(parents=True, exist_ok=True)
+        self.ensure_locks_dir()
         token = f"{time.time_ns()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         fd, tmp_name = tempfile.mkstemp(
             dir=str(self.locks_dir), prefix=".rev.", suffix=".tmp"

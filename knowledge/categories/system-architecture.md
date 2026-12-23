@@ -3,7 +3,7 @@ categories:
 - overview
 created: '2026-06-19T21:00:00+00:00'
 id: system-architecture
-modified: '2026-12-23T00:21:07.474712+00:00'
+modified: '2026-12-23T00:39:04.565595+00:00'
 tags:
 - architecture
 - overview

@@ -3,7 +3,7 @@ categories:
 - system-architecture
 created: '2026-06-20T02:14:00+00:00'
 id: local-setup-and-mcp
-modified: '2026-12-22T11:57:02.572021+00:00'
+modified: '2026-12-23T00:21:07.474712+00:00'
 tags:
 - setup
 - deployment
@@ -86,6 +86,9 @@ To add the WikiKnowledge tools to LM Studio:
 
 #### Option C: Antigravity Plugin (Direct-on-Disk Stdio MCP)
 For zero-port, direct-on-disk access across multiple knowledge bases — including creating new knowledge bases on the fly without starting FastAPI or pre-registering ports — install the bundled plugin from `plugins/antigravity/`. It launches `wikiknowledge.tools.mcp_stdio` via `uv run --directory ${WIKIKNOWLEDGE_DIR}` using a single `WIKIKNOWLEDGE_DIR` plugin variable and coordinates parallel writes with atomic lock files under `.locks/`. See [[antigravity-plugin|Antigravity Plugin & Direct-Disk Multi-KB Stdio MCP]] for setup, Windows copy requirements, and lock-file details.
+
+#### Option D: Claude Code Plugin (Direct-on-Disk Stdio MCP)
+The same direct-on-disk server, packaged for Claude Code in `plugins/claude/`. The repository doubles as a plugin marketplace: run `claude plugin marketplace add <checkout>`, then `claude plugin install wikiknowledge@wikiknowledge --config "wikiknowledge_dir=<checkout>"`. See [[claude-plugin|Claude Code Plugin]] for details.
 
 ---
 

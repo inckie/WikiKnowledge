@@ -1,0 +1,14 @@
+{
+  "name": "wikiknowledge",
+  "description": "Claude Code plugin for WikiKnowledge markdown knowledge bases",
+  "owner": {
+    "name": "inckie"
+  },
+  "plugins": [
+    {
+      "name": "wikiknowledge",
+      "source": "./plugins/claude",
+      "description": "Direct-on-disk multi-knowledge-base MCP server and authoring guide for WikiKnowledge"
+    }
+  ]
+}

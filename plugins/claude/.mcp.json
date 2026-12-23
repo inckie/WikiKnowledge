@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "wikiknowledge": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${user_config.wikiknowledge_dir}",
+        "python",
+        "-m",
+        "wikiknowledge.tools.mcp_stdio",
+        "--client",
+        "claude-plugin"
+      ],
+      "env": {
+        "PYTHONPATH": "${user_config.wikiknowledge_dir}"
+      }
+    }
+  }
+}

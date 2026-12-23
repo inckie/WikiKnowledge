@@ -4,7 +4,7 @@ categories:
 - user-manual
 created: '2026-12-22T11:56:58.502637+00:00'
 id: antigravity-plugin
-modified: '2026-12-22T11:56:58.502737+00:00'
+modified: '2026-12-23T00:21:07.474712+00:00'
 tags:
 - plugin
 - antigravity
@@ -39,7 +39,7 @@ Use `kb-mcp` when multiple HTTP/UI clients are actively editing the same running
 
 ## 2. Repository Layout (`plugins/antigravity/`)
 
-Distributable harness plugins live under top-level `plugins/` (separate from `.agents/`, which holds repo-local customizations and design docs) so additional harnesses (e.g., Claude Code, Codex) can sit alongside `antigravity/` later:
+Distributable harness plugins live under top-level `plugins/` (separate from `.agents/`, which holds repo-local customizations and design docs) so each harness has its own folder. The Claude Code counterpart, `plugins/claude/`, is described in [[claude-plugin|Claude Code Plugin]]:
 
 ```text
 plugins/antigravity/

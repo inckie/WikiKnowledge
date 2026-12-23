@@ -1,0 +1,21 @@
+{
+  "name": "wikiknowledge",
+  "displayName": "WikiKnowledge",
+  "version": "0.1.0",
+  "description": "Direct-on-disk multi-knowledge-base MCP server and authoring guide for WikiKnowledge. Browse, edit, refactor, and create new hierarchical markdown knowledge bases on the fly with lock-file coordination.",
+  "author": {
+    "name": "inckie",
+    "url": "https://github.com/inckie"
+  },
+  "repository": "https://github.com/inckie/WikiKnowledge",
+  "license": "MIT",
+  "keywords": ["knowledge-base", "wiki", "markdown", "mcp"],
+  "userConfig": {
+    "wikiknowledge_dir": {
+      "type": "directory",
+      "title": "WikiKnowledge Directory",
+      "description": "Path to your local WikiKnowledge checkout (e.g., C:\\Work\\WikiKnowledge)",
+      "required": true
+    }
+  }
+}

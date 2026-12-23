@@ -6,9 +6,21 @@
 
 The storage abstraction layer provides a uniform interface for reading, writing, and querying articles regardless of the underlying storage mechanism. The initial implementation uses markdown files on disk, but the abstraction is designed so that alternative backends (e.g., MongoDB, SQLite) can be swapped in without changing the rest of the system.
 
+The REST API, the MCP tools and the index use only this interface. `open_storage(kb_dir)` in `wikiknowledge/storage/factory.py` is the one place that picks a backend, and `create_kb(kb_dir, title)` next to it sets up an empty knowledge base.
+
 ## Abstract Interface
 
-The `StorageBackend` base class defines the contract:
+The `StorageBackend` base class defines the contract. Every backend also has two attributes:
+
+- `knowledge_dir` — the local folder of the knowledge base. Settings, sources, caches and lock files stay in it even when the articles are stored elsewhere
+- `load_errors` — articles and resources that could not be parsed, with the reason, for `kb_health`
+
+### Startup
+
+| Method | Description |
+|--------|-------------|
+| `initialize()` | Load what the backend needs before it can answer. Calling it again reloads the knowledge base |
+| `index_snapshot()` | Metadata and outgoing links of all articles and resources, from which the [[src:wikiknowledge/in-memory-index|in-memory-index]] is built |
 
 ### CRUD Operations
 
@@ -16,7 +28,9 @@ The `StorageBackend` base class defines the contract:
 |--------|-------------|
 | `get_article(id)` | Retrieve a single article by its unique ID |
 | `list_articles(type?)` | List all articles, optionally filtered by [[markdown-frontmatter|type]] (leaf or category) |
+| `article_exists(id)` | Check for an article without reading it |
 | `save_article(article)` | Create or update an article, writing both frontmatter and content |
+| `rename_article(old_id, article)` | Save an article under the new ID it carries and remove the old one. Links in other articles are updated by the caller |
 | `delete_article(id)` | Remove an article from storage |
 
 ### Query Operations
@@ -28,6 +42,7 @@ The `StorageBackend` base class defines the contract:
 | `get_all_tags()` | List every unique tag across all articles |
 | `get_all_categories()` | List all category-type articles |
 | `get_backlinks(id)` | Find all articles that link to the given article via [[wiki-link-syntax|wiki links]] |
+| `get_leaf_sizes()` | Stored size of each leaf article in bytes |
 
 ### Resource CRUD Operations
 
@@ -37,6 +52,8 @@ The `StorageBackend` base class defines the contract:
 | `get_resource_meta(id)` | Retrieve only the metadata (`ResourceMeta`) for a resource |
 | `list_resources()` | List metadata for all binary/media resources |
 | `save_resource(id, data, meta)` | Create or update a resource file and its YAML `.meta` sidecar |
+| `save_resource_meta(meta)` | Update the metadata without touching the binary data |
+| `rename_resource(old_id, new_id)` | Rename a resource and its file |
 | `delete_resource(id)` | Remove a resource file and its sidecar from storage |
 
 ## Markdown Backend
@@ -103,6 +120,8 @@ The abstraction is designed to support:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 from wikiknowledge.storage.models import (
@@ -115,13 +134,43 @@ from wikiknowledge.storage.models import (
 )
 
 
+@dataclass
+class IndexSnapshot:
+    """Everything the in-memory index needs from storage, keyed by ID.
+
+    The dicts belong to the caller, which may add to them.
+    """
+
+    articles: dict[str, ArticleMeta]
+    links: dict[str, list[WikiLink]]
+    resources: dict[str, ResourceMeta]
+    resource_links: dict[str, list[WikiLink]]
+
+
 class StorageBackend(ABC):
     """Abstract interface for article storage and retrieval.
 
     All storage backends must implement these methods. The interface
     supports CRUD operations, tag/category queries, and reverse-link
-    lookups ("what links here").
+    lookups ("what links here"). Code outside this package must not rely
+    on anything a backend has beyond it.
     """
+
+    def __init__(self, knowledge_dir: str | Path) -> None:
+        self.knowledge_dir = Path(knowledge_dir)
+        # Items skipped by the last `initialize` because they did not parse: name → error.
+        # Such an article or resource is simply absent, so links to it look broken.
+        self.load_errors: dict[str, str] = {}
+
+    # --- Startup ---
+
+    @abstractmethod
+    async def initialize(self) -> None:
+        """Load the knowledge base. Calling it again reloads everything."""
+
+    @abstractmethod
+    async def index_snapshot(self) -> IndexSnapshot:
+        """Return metadata and outgoing links of all articles and resources."""
 
     # --- Article CRUD ---
 
@@ -134,6 +183,10 @@ class StorageBackend(ABC):
         """
 
     @abstractmethod
+    async def article_exists(self, article_id: str) -> bool:
+        """Tell whether an article with this ID is loaded."""
+
+    @abstractmethod
     async def list_articles(
         self, article_type: Optional[ArticleType] = None
     ) -> list[ArticleMeta]:
@@ -142,6 +195,13 @@ class StorageBackend(ABC):
     @abstractmethod
     async def save_article(self, article: Article) -> ArticleMeta:
         """Create or update an article. Returns updated metadata."""
+
+    @abstractmethod
+    async def rename_article(self, old_id: str, article: Article) -> ArticleMeta:
+        """Save an article under its new ID and remove the old one.
+
+        Links to the old ID in other articles are left as they are.
+        """
 
     @abstractmethod
     async def delete_article(self, article_id: str) -> None:
@@ -168,6 +228,10 @@ class StorageBackend(ABC):
     @abstractmethod
     async def get_all_categories(self) -> list[ArticleMeta]:
         """Return metadata for all category-type articles."""
+
+    @abstractmethod
+    async def get_leaf_sizes(self) -> dict[str, int]:
+        """Return the stored size in bytes of each leaf article."""
 
     # --- Reverse links ---
 
@@ -208,6 +272,19 @@ class StorageBackend(ABC):
         self, resource_id: str, data: bytes, meta: ResourceMeta
     ) -> ResourceMeta:
         """Create or update a resource. Returns updated metadata."""
+
+    @abstractmethod
+    async def save_resource_meta(self, meta: ResourceMeta) -> ResourceMeta:
+        """Update resource metadata without touching the binary data."""
+
+    @abstractmethod
+    async def rename_resource(self, old_id: str, new_id: str) -> ResourceMeta:
+        """Rename a resource and its file.
+
+        Raises:
+            KeyError: If the resource does not exist.
+            FileExistsError: If the new name is taken.
+        """
 
     @abstractmethod
     async def delete_resource(self, resource_id: str) -> None:

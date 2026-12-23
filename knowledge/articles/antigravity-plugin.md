@@ -106,7 +106,7 @@ Because `mcp_config.json` declares `variables`, the plugin starts disabled until
 
 ## 4. Multi-KB Lifecycle Tools
 
-`wikiknowledge.tools.mcp_stdio` wraps [[src:wikiknowledge/markdown-storage|Markdown Storage Backend]], `KnowledgeIndex`, `KnowledgeGraph`, and `SourceManager` behind dynamic proxies so all existing CRUD, search, resource, and health tools operate on whichever KB is active. It adds four lifecycle tools:
+`wikiknowledge.tools.mcp_stdio` wraps the [[src:wikiknowledge/storage-abstraction|storage backend]], `KnowledgeIndex`, `KnowledgeGraph`, and `SourceManager` behind dynamic proxies so all existing CRUD, search, resource, and health tools operate on whichever KB is active. It adds four lifecycle tools:
 
 - `list_kbs()` — lists KBs from `config.json` (plus any active unregistered KB), showing directory existence, port, web server status, and which KB is active.
 - `use_kb(kb)` — opens and activates a KB by configured name (e.g., `"FluentOS"`) **or** direct filesystem path (e.g., `"C:\\Work\\AICreature\\knowledge"`). A path that is registered in `config.json` opens under its configured name. Reports how many articles are native and how many come from connected sources, and warns if a web server for that KB is currently running.

@@ -258,13 +258,16 @@ async def upload_resource(
     created = now
 
     # Check for duplicate
-    if resource_id in storage._resource_meta_cache:
+    try:
+        existing = await storage.get_resource_meta(resource_id)
+    except KeyError:
+        existing = None
+    if existing is not None:
         if not replace:
             raise HTTPException(
                 status_code=409,
                 detail=f"Resource '{resource_id}' already exists",
             )
-        existing = storage._resource_meta_cache[resource_id]
         created = existing.created
 
     # Read file data

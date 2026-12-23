@@ -200,7 +200,7 @@ async def resolve_transclusions(
     Args:
         content: Markdown content to process.
         current_article_id: ID of the article containing the transclusions.
-        storage: MarkdownStorageBackend instance.
+        storage: StorageBackend instance.
         source_manager: SourceManager instance (for virtual articles).
         index: KnowledgeIndex instance (for metadata).
         format: 'html' for web UI viewer, or 'markdown' for AI/MCP.

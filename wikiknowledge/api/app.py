@@ -17,7 +17,7 @@ The API layer is intentionally thin. Route handlers validate input, call into th
 
 On application startup (via FastAPI's lifespan context manager):
 
-1. Initialize the `MarkdownStorageBackend` with the `knowledge/` directory path
+1. Open the storage backend of the `knowledge/` directory with `open_storage`
 2. Scan and parse all markdown files
 3. Build the [[src:wikiknowledge/in-memory-index|in-memory-index]] from the parsed data
 4. Initialize `AIService`, load `.settings/ai_config.json`, and inject environment variables
@@ -142,7 +142,7 @@ from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.index import KnowledgeIndex
 from wikiknowledge.core.plugins.manager import SourceManager
 from wikiknowledge.mcp_server import create_mcp_server
-from wikiknowledge.storage.markdown_backend import MarkdownStorageBackend
+from wikiknowledge.storage.factory import open_storage
 
 # Resolve paths relative to the project root
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -151,7 +151,7 @@ KNOWLEDGE_DIR = Path(env_kb_dir) if env_kb_dir else PROJECT_ROOT / "knowledge"
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
 
 # Create shared instances that will be initialized in the lifespan
-storage = MarkdownStorageBackend(KNOWLEDGE_DIR)
+storage = open_storage(KNOWLEDGE_DIR)
 index = KnowledgeIndex()
 graph = KnowledgeGraph(index)
 source_manager = SourceManager(KNOWLEDGE_DIR)
@@ -249,4 +249,4 @@ def create_app() -> FastAPI:
 # Module-level app instance (used by uvicorn)
 app = create_app()
 
-
+

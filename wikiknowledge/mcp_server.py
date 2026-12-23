@@ -21,8 +21,8 @@ from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.locks import KBLockManager, LockError
 from wikiknowledge.core.search_log import record_miss, top_misses
 from wikiknowledge.core.text_search import lexical_search
-from wikiknowledge.core.index import KnowledgeIndex
-from wikiknowledge.storage.markdown_backend import MarkdownStorageBackend
+from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
+from wikiknowledge.storage.base import StorageBackend
 from wikiknowledge.storage.models import (
     Article,
     ArticleMeta,
@@ -32,7 +32,7 @@ from wikiknowledge.storage.models import (
 
 
 def create_mcp_server(
-    storage: MarkdownStorageBackend,
+    storage: StorageBackend,
     index: KnowledgeIndex,
     graph: KnowledgeGraph,
     source_manager,
@@ -56,7 +56,7 @@ def create_mcp_server(
         ),
     )
     def _get_kb_dir() -> Path | None:
-        # Folder of a markdown-backed KB; None for other backends (and mocks in tests).
+        # Local folder of the KB; None when no KB is active (and for mocks in tests).
         # Resolved dynamically so proxied/switchable backends return the active KB dir.
         try:
             candidate = getattr(storage, "knowledge_dir", None)
@@ -173,7 +173,7 @@ def create_mcp_server(
         lock_mgr = _get_lock_manager()
         try:
             with (lock_mgr.lock_article(article_id) if lock_mgr else nullcontext()):
-                is_new = article_id not in storage._meta_cache
+                is_new = not await storage.article_exists(article_id)
 
                 # Preserve original created timestamp if updating
                 created = datetime.now(timezone.utc)
@@ -557,8 +557,7 @@ def create_mcp_server(
         """
         out = []
 
-        load_errors = getattr(storage, "load_errors", None)
-        load_errors = load_errors if isinstance(load_errors, dict) else {}
+        load_errors = storage.load_errors
         out.append(f"## Files that failed to load ({len(load_errors)})")
         out += [f"- {name}: {err}" for name, err in sorted(load_errors.items())]
         if load_errors:
@@ -578,11 +577,8 @@ def create_mcp_server(
         out.append(f"\n## Not linked from anywhere ({len(orphans)})")
         out += [f"- {aid}: \"{index._all_meta[aid].title}\"" for aid in orphans]
 
-        big = []
-        articles_dir = getattr(storage, "articles_dir", None)
-        if isinstance(articles_dir, Path) and articles_dir.is_dir():
-            big = sorted(((p.stat().st_size, p.stem) for p in articles_dir.glob("*.md")
-                          if p.stat().st_size > max_kb * 1024), reverse=True)
+        sizes = await storage.get_leaf_sizes()
+        big = sorted(((size, aid) for aid, size in sizes.items() if size > max_kb * 1024), reverse=True)
         out.append(f"\n## Leaves over {max_kb} KB ({len(big)})")
         out += [f"- {aid}: {size / 1024:.1f} KB" for size, aid in big]
 
@@ -591,8 +587,6 @@ def create_mcp_server(
         out.append(f"\n## Frequent search misses ({len(misses)})")
         out += [f"- \"{q}\": missed {n}×" + (f", {empty}× with no result at all" if empty else ", partial matches only")
                 for q, n, empty in misses]
-        if current_kb_dir is None:
-            out.append("- (search misses are only logged for markdown knowledge bases)")
         return "\n".join(out)
 
     @mcp.tool()
@@ -939,26 +933,11 @@ def create_mcp_server(
             # Sync Google Drive sources (fetches new/changed docs)
             sync_results = await source_manager.sync_all()
 
-            virtual_articles = await source_manager.discover_all_articles()
-            virtual_meta = {a.id: a for a in virtual_articles}
-            virtual_links = await source_manager.get_all_links()
-
-            all_meta = dict(storage._meta_cache)
-            all_meta.update(virtual_meta)
-            
-            all_links = storage.get_all_links()
-            all_links.update(virtual_links)
-
-            index.build(
-                all_meta=all_meta,
-                all_links=all_links,
-                all_resource_meta=dict(storage._resource_meta_cache),
-                all_resource_links=storage.get_all_resource_links(),
-            )
+            virtual_count = await rebuild_full_index(index, storage, source_manager)
             synced = ", ".join(f"{s}: {r}" for s, r in sync_results.items()) if sync_results else "none"
             return (
                 f"Successfully rebuilt index and rescanned sources. "
-                f"Discovered {len(virtual_articles)} virtual articles. "
+                f"Discovered {virtual_count} virtual articles. "
                 f"Drive sync results: {synced}"
             )
         except Exception as e:

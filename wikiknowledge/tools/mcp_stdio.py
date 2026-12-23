@@ -21,7 +21,6 @@ import json
 import logging
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +32,8 @@ from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
 from wikiknowledge.core.locks import KBLockManager
 from wikiknowledge.core.plugins.manager import SourceManager
 from wikiknowledge.mcp_server import create_mcp_server
-from wikiknowledge.storage.markdown_backend import MarkdownStorageBackend
+from wikiknowledge.storage.base import StorageBackend
+from wikiknowledge.storage.factory import create_kb, open_storage
 from wikiknowledge.tools import kbctl
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ class ActiveKB:
 
     kb_dir: Path
     name: str
-    storage: MarkdownStorageBackend
+    storage: StorageBackend
     index: KnowledgeIndex
     graph: KnowledgeGraph
     source_manager: SourceManager
@@ -70,29 +70,6 @@ class _ComponentProxy:
             raise RuntimeError(_NO_ACTIVE_KB_ERROR)
         attr = object.__getattribute__(self, "_attr")
         return getattr(getattr(active, attr), name)
-
-
-def _seed_overview_content(title: str) -> str:
-    now = datetime.now(timezone.utc).isoformat()
-    return (
-        f"---\n"
-        f"id: overview\n"
-        f"title: {json.dumps(title)}\n"
-        f"type: category\n"
-        f"tags:\n"
-        f"  - overview\n"
-        f"categories: []\n"
-        f"created: {now}\n"
-        f"modified: {now}\n"
-        f"---\n\n"
-        f"<!-- human:start -->\n"
-        f"# {title}\n\n"
-        f"Top-level overview for this knowledge base.\n"
-        f"<!-- human:end -->\n\n"
-        f"<!-- ai:start -->\n"
-        f"No member articles yet.\n"
-        f"<!-- ai:end -->\n"
-    )
 
 
 def _load_raw_config(config_path: Path) -> dict[str, Any]:
@@ -201,7 +178,7 @@ class KBSessionManager:
             if name:
                 active.name = name
         else:
-            storage = MarkdownStorageBackend(resolved)
+            storage = open_storage(resolved)
             index = KnowledgeIndex()
             graph = KnowledgeGraph(index)
             source_manager = SourceManager(resolved)
@@ -331,18 +308,9 @@ class KBSessionManager:
     ) -> tuple[ActiveKB, bool, int | None]:
         """Create a new WikiKnowledge directory structure, seed overview, and activate it."""
         kb_dir = Path(path).expanduser().resolve()
-        (kb_dir / "articles").mkdir(parents=True, exist_ok=True)
-        (kb_dir / "categories").mkdir(parents=True, exist_ok=True)
-        (kb_dir / "media").mkdir(parents=True, exist_ok=True)
-        KBLockManager(kb_dir, client=self.client_name).ensure_locks_dir()
-
-        overview_path = kb_dir / "categories" / "overview.md"
         kb_name = name or kb_dir.name
-        kb_title = title or f"{kb_name} Knowledge Base"
-        seeded = False
-        if not overview_path.exists():
-            overview_path.write_text(_seed_overview_content(kb_title), encoding="utf-8")
-            seeded = True
+        seeded = create_kb(kb_dir, title or f"{kb_name} Knowledge Base")
+        KBLockManager(kb_dir, client=self.client_name).ensure_locks_dir()
 
         registered_port: int | None = None
         if register:

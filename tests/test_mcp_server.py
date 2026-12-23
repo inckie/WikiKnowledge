@@ -448,11 +448,10 @@ async def test_get_article_with_disconnected_transclusion(mcp, mocks):
 async def test_search_miss_logged_and_reported_by_kb_health(tmp_path, monkeypatch):
     from wikiknowledge.core.index import KnowledgeIndex, WikiLink
 
-    (tmp_path / "articles").mkdir()
-    (tmp_path / "articles" / "huge.md").write_text("x" * 3000)
     storage = AsyncMock()
     storage.knowledge_dir = tmp_path
-    storage.articles_dir = tmp_path / "articles"
+    storage.load_errors = {}
+    storage.get_leaf_sizes.return_value = {"huge": 3000, "page-a": 100}
 
     index = MagicMock()
     index._all_meta = {
@@ -498,7 +497,8 @@ async def test_unparseable_files_are_recorded_and_reported(tmp_path):
     assert set(storage.load_errors) == {"articles/bad.md", "media/a.png.meta"}
 
     index = KnowledgeIndex()
-    index.build(all_meta=dict(storage._meta_cache), all_links=storage.get_all_links(),
+    snapshot = await storage.index_snapshot()
+    index.build(all_meta=snapshot.articles, all_links=snapshot.links,
                 all_resource_meta={}, all_resource_links={})
     report = await _invoke_tool(create_mcp_server(storage, index, MagicMock(), AsyncMock()), "kb_health", {})
     assert "## Files that failed to load (2)" in report

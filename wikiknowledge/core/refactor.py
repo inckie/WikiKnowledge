@@ -43,8 +43,7 @@ async def rename_article(storage, index, old_id: str, new_id: str, updates: dict
                 raise ValueError("Error: Some patches could not be applied cleanly.")
             existing.content = new_text
         
-    new_meta = await storage.save_article(existing)
-    await storage.delete_article(old_id)
+    new_meta = await storage.rename_article(old_id, existing)
     
     index._remove_article(old_id)
     index.rebuild_article(new_id, new_meta, existing.content)
@@ -103,7 +102,7 @@ async def rename_resource(storage, index, old_id: str, new_id: str, update_refer
     except KeyError:
         pass
         
-    new_meta = await storage.rename_resource_files(old_id, new_id)
+    new_meta = await storage.rename_resource(old_id, new_id)
     
     index._remove_resource(old_id)
     index.rebuild_resource(new_id, new_meta)

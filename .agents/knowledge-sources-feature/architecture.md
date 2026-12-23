@@ -192,8 +192,9 @@ The index currently builds from `all_meta` and `all_links` dicts. Virtual articl
 
 ```python
 # Pseudocode in lifespan / initialization
-all_meta = dict(storage._meta_cache)
-all_links = storage.get_all_links()
+snapshot = await storage.index_snapshot()
+all_meta = snapshot.articles
+all_links = snapshot.links
 
 for source_name, plugin in source_manager.plugins.items():
     if plugin.is_available():

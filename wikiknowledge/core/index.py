@@ -416,17 +416,18 @@ async def rebuild_full_index(index: KnowledgeIndex, storage: 'Any', source_manag
     virtual_links = await source_manager.get_all_links()
 
     # Merge physical and virtual articles
-    all_meta = dict(storage._meta_cache)
+    snapshot = await storage.index_snapshot()
+    all_meta = snapshot.articles
     all_meta.update(virtual_meta)
     
-    all_links = storage.get_all_links()
+    all_links = snapshot.links
     all_links.update(virtual_links)
 
     index.build(
         all_meta=all_meta,
         all_links=all_links,
-        all_resource_meta=dict(storage._resource_meta_cache),
-        all_resource_links=storage.get_all_resource_links(),
+        all_resource_meta=snapshot.resources,
+        all_resource_links=snapshot.resource_links,
     )
     
     total_rebuild = time.perf_counter() - rebuild_start

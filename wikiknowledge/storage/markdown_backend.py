@@ -27,7 +27,7 @@ import yaml
 
 from wikiknowledge.core.parser import extract_wiki_links
 from wikiknowledge.core.plugins.base import get_optimal_worker_count
-from wikiknowledge.storage.base import StorageBackend
+from wikiknowledge.storage.base import IndexSnapshot, StorageBackend
 from wikiknowledge.storage.models import (
     Article,
     ArticleMeta,
@@ -50,7 +50,7 @@ class MarkdownStorageBackend(StorageBackend):
     """
 
     def __init__(self, knowledge_dir: str | Path) -> None:
-        self.knowledge_dir = Path(knowledge_dir)
+        super().__init__(knowledge_dir)
         self.articles_dir = self.knowledge_dir / "articles"
         self.categories_dir = self.knowledge_dir / "categories"
         self.media_dir = self.knowledge_dir / "media"
@@ -66,9 +66,6 @@ class MarkdownStorageBackend(StorageBackend):
         self._links_cache: dict[str, list[WikiLink]] = {}
         # In-memory cache: resource_id → ResourceMeta
         self._resource_meta_cache: dict[str, ResourceMeta] = {}
-        # Files skipped on the last scan because they did not parse: file name → error.
-        # Such an article or resource is simply absent, so links to it look broken.
-        self.load_errors: dict[str, str] = {}
 
     # --- Initialization ---
 
@@ -139,6 +136,10 @@ class MarkdownStorageBackend(StorageBackend):
             raise KeyError(f"Article '{article_id}' not found")
         return self._read_file(path)
 
+    async def article_exists(self, article_id: str) -> bool:
+        """Check the cache for an article."""
+        return article_id in self._meta_cache
+
     async def list_articles(
         self, article_type: Optional[ArticleType] = None
     ) -> list[ArticleMeta]:
@@ -174,6 +175,12 @@ class MarkdownStorageBackend(StorageBackend):
         )
 
         return article.meta
+
+    async def rename_article(self, old_id: str, article: Article) -> ArticleMeta:
+        """Write the article to a file with the new name, then delete the old file."""
+        meta = await self.save_article(article)
+        await self.delete_article(old_id)
+        return meta
 
     async def delete_article(self, article_id: str) -> None:
         """Delete an article from disk and caches."""
@@ -216,6 +223,10 @@ class MarkdownStorageBackend(StorageBackend):
     async def get_all_categories(self) -> list[ArticleMeta]:
         """Return all category-type articles."""
         return await self.list_articles(ArticleType.CATEGORY)
+
+    async def get_leaf_sizes(self) -> dict[str, int]:
+        """Return file sizes in the articles directory."""
+        return {path.stem: path.stat().st_size for path in self.articles_dir.glob("*.md")}
 
     async def get_backlinks(self, article_id: str) -> list[WikiLink]:
         """Find all links pointing to the given article."""
@@ -329,7 +340,7 @@ class MarkdownStorageBackend(StorageBackend):
 
         self._resource_meta_cache.pop(resource_id, None)
 
-    async def rename_resource_files(self, old_id: str, new_id: str) -> ResourceMeta:
+    async def rename_resource(self, old_id: str, new_id: str) -> ResourceMeta:
         """Rename a physical resource and its .meta sidecar on disk."""
         meta = self._resource_meta_cache.get(old_id)
         if not meta:
@@ -365,11 +376,16 @@ class MarkdownStorageBackend(StorageBackend):
 
     # --- Link access for index building ---
 
-    def get_all_links(self) -> dict[str, list[WikiLink]]:
-        """Return the full forward-links cache (used by KnowledgeIndex)."""
-        return dict(self._links_cache)
+    async def index_snapshot(self) -> IndexSnapshot:
+        """Return copies of the caches (used by KnowledgeIndex)."""
+        return IndexSnapshot(
+            articles=dict(self._meta_cache),
+            links=dict(self._links_cache),
+            resources=dict(self._resource_meta_cache),
+            resource_links=self._resource_links(),
+        )
 
-    def get_all_resource_links(self) -> dict[str, list[WikiLink]]:
+    def _resource_links(self) -> dict[str, list[WikiLink]]:
         """Build forward-links from resource `related` fields.
 
         Returns a dict mapping resource_id → list of WikiLinks

@@ -229,7 +229,7 @@ async def create_article(request: Request, body: ArticleCreateRequest):
     index = request.app.state.index
 
     # Check for duplicate
-    if body.id in storage._meta_cache:
+    if await storage.article_exists(body.id):
         raise HTTPException(
             status_code=409,
             detail=f"Article '{body.id}' already exists",

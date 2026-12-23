@@ -209,15 +209,8 @@ async def update_embedding_settings(request: Request, body: EmbeddingSettingsReq
             enabled=False, status="disabled", article_count=0, chunk_count=0, model_name=""
         )
     service.save_settings(enabled=body.enabled)
-    if body.enabled and service.status != "ready":
-        import asyncio
-        storage = request.app.state.storage
-        index = request.app.state.index
-        source_manager = request.app.state.source_manager
-        asyncio.create_task(service.start_background_indexing(storage, index, source_manager))
-    elif body.enabled:
-        # Articles may have changed while it was off.
-        service.request_update()
+    if body.enabled:
+        service.catch_up()
     return EmbeddingStatusResponse(**service.get_status())
 
 

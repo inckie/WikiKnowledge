@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -180,3 +181,42 @@ def test_unwritable_gitignore_does_not_block_locking(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "open", failing_open)
     with KBLockManager(tmp_path).lock_article("a"):
         assert (tmp_path / ".locks" / "articles" / "a.lock").is_file()
+
+
+def test_embeddings_lock_waits_for_another_process(tmp_path):
+    locks = KBLockManager(tmp_path, client="one")
+    held, released = threading.Event(), []
+
+    def hold():
+        with locks.lock_embeddings():
+            held.set()
+            time.sleep(0.2)
+            released.append(True)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    held.wait()
+    assert [lock["target"] for lock in locks.list_locks()] == ["_embeddings"]
+    with pytest.raises(LockError):
+        with locks.lock_embeddings(wait_seconds=0):
+            pass
+    with locks.lock_embeddings():
+        assert released
+    thread.join()
+    assert not locks.embeddings_lock_path.exists()
+
+
+def test_release_retries_while_another_process_reads_the_lock(tmp_path, monkeypatch):
+    """On Windows a file that is open elsewhere cannot be deleted."""
+    locks = KBLockManager(tmp_path)
+    unlink, failures = Path.unlink, [PermissionError(), PermissionError()]
+
+    def busy(self, missing_ok=False):
+        if self == locks.embeddings_lock_path and failures:
+            raise failures.pop()
+        unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", busy)
+    with locks.lock_embeddings():
+        pass
+    assert not locks.embeddings_lock_path.exists()

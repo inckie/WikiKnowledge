@@ -11,6 +11,12 @@ The Embedding Search Service provides fast semantic search across WikiKnowledge 
 The service listens to the [[src:wikiknowledge/in-memory-index|in-memory index]] and updates its own index about a second after an article is saved, renamed, deleted or restored. An update chunks all articles again but only computes vectors for chunks whose text is new, so its cost is close to that of one keyword search. Edits that arrive close together share one update, and searches keep using the previous index until the new one is ready.
 
 The same update runs after a cached index is loaded, which picks up articles that changed while the server was not running. A full rebuild computes every vector again and is only needed after a failed build.
+
+## Several Processes
+
+A web server and any number of stdio MCP servers can serve the same knowledge base. Each keeps its own index in memory and shares the cache on disk. Reading and writing the cache takes a lock in `.locks/`, like article edits do, but waits for it instead of failing. The lock is not held while vectors are computed.
+
+The last process to write wins. That is safe because a loaded cache is always compared with the articles first.
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ from typing import Any, Optional
 import numpy as np
 
 from wikiknowledge.core.article_content import collect_article_texts
+from wikiknowledge.core.locks import KBLockManager, LockError
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +93,9 @@ class EmbeddingChunk:
 class EmbeddingSearchService:
     """Service for managing, indexing, and querying Model2Vec embeddings."""
 
-    def __init__(self, knowledge_dir: Path | str):
+    def __init__(self, knowledge_dir: Path | str, client_name: str = "wikiknowledge"):
         self.knowledge_dir = Path(knowledge_dir)
+        self._locks = KBLockManager(self.knowledge_dir, client=client_name)
         self.settings_file = self.knowledge_dir / ".settings" / "search_config.json"
         self.cache_dir = self.knowledge_dir / ".index" / "embeddings"
 
@@ -175,18 +183,21 @@ class EmbeddingSearchService:
         chunks_path = self.cache_dir / "chunks.json"
         meta_path = self.cache_dir / "meta.json"
 
-        # meta.json is written last, so without it the other files may not belong together.
-        if meta_path.exists():
+        if self.cache_dir.exists():
             try:
                 t0 = time.perf_counter()
-                with open(meta_path, "r", encoding="utf-8") as f:
-                    meta = json.load(f)
-                if meta.get("model_name") != self.model_name:
-                    logger.info("Embedding cache was built with another model. Will re-index.")
-                    return False
-                self._matrix = np.load(matrix_path)
-                with open(chunks_path, "r", encoding="utf-8") as f:
-                    self._chunks = [EmbeddingChunk.from_dict(c) for c in json.load(f)]
+                with self._locks.lock_embeddings():
+                    # Written last, so without it the other files may not belong together.
+                    if not meta_path.exists():
+                        return False
+                    with open(meta_path, "r", encoding="utf-8") as f:
+                        meta = json.load(f)
+                    if meta.get("model_name") != self.model_name:
+                        logger.info("Embedding cache was built with another model. Will re-index.")
+                        return False
+                    self._matrix = np.load(matrix_path)
+                    with open(chunks_path, "r", encoding="utf-8") as f:
+                        self._chunks = [EmbeddingChunk.from_dict(c) for c in json.load(f)]
                 if len(self._chunks) != len(self._matrix):
                     raise ValueError("chunks and vectors do not match")
                 self.last_indexed_at = meta.get("indexed_at")
@@ -213,16 +224,23 @@ class EmbeddingSearchService:
         if self.request_update not in index.change_listeners:
             index.change_listeners.append(self.request_update)
         self.load_settings()
-        cached = self.load_cache()
-
+        await asyncio.to_thread(self.load_cache)
         if self.enabled:
-            if not cached:
-                logger.info("Embedding search enabled but cache missing. Scheduling background index build...")
-                asyncio.create_task(self.start_background_indexing(storage, index, source_manager))
-            else:
-                self.request_update()
+            self.catch_up()
+
+    def reload_settings(self) -> None:
+        """Follow a change of the settings that another process may have made."""
+        was_enabled = self.enabled
+        self.load_settings()
+        if self.enabled and not was_enabled:
+            self.catch_up()
+
+    def catch_up(self) -> None:
+        """Index in the background what changed while the service was off or disabled."""
+        if self.status == "ready":
+            self.request_update()
         else:
-            self.status = "idle" if not cached else "ready"
+            asyncio.create_task(self.start_background_indexing(*self._sources))
 
     async def _collect_articles(self, storage, index, source_manager) -> list[dict[str, Any]]:
         """Collect reachable wiki content: native articles and virtual plugin articles."""
@@ -365,26 +383,18 @@ class EmbeddingSearchService:
         else:
             normalized_matrix = np.zeros((0, 0), dtype=np.float32)
 
-        # Save to disk cache. Without meta.json an interrupted save is not loaded.
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        matrix_path = self.cache_dir / "embeddings.npy"
-        chunks_path = self.cache_dir / "chunks.json"
-        meta_path = self.cache_dir / "meta.json"
-        meta_path.unlink(missing_ok=True)
-
-        np.save(matrix_path, normalized_matrix)
-
-        with open(chunks_path, "w", encoding="utf-8") as f:
-            json.dump([c.to_dict() for c in all_chunks], f)
-
         meta = {
             "model_name": self.model_name,
             "indexed_at": datetime.now(timezone.utc).isoformat(),
             "article_count": len(articles_data),
             "chunk_count": len(all_chunks),
         }
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(meta, f, indent=2)
+        try:
+            with self._locks.lock_embeddings():
+                self._save_cache(all_chunks, normalized_matrix, meta)
+        except (LockError, PermissionError) as e:
+            # The index in memory is fine, and the next update saves it again.
+            logger.warning("Embedding cache not saved: %s", e)
 
         elapsed = time.perf_counter() - t0
         logger.info(
@@ -392,6 +402,18 @@ class EmbeddingSearchService:
             elapsed, len(all_chunks), normalized_matrix.shape,
         )
         return all_chunks, normalized_matrix, meta["indexed_at"]
+
+    def _save_cache(self, chunks: list[EmbeddingChunk], matrix: np.ndarray, meta: dict[str, Any]) -> None:
+        """Write the cache files. The caller holds the lock."""
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        meta_path = self.cache_dir / "meta.json"
+        # Without meta.json an interrupted save is not loaded.
+        meta_path.unlink(missing_ok=True)
+        np.save(self.cache_dir / "embeddings.npy", matrix)
+        with open(self.cache_dir / "chunks.json", "w", encoding="utf-8") as f:
+            json.dump([c.to_dict() for c in chunks], f)
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
 
     async def _build_index(self, storage, index, source_manager, reuse: bool) -> None:
         """Index all reachable wiki content. The caller holds the lock."""

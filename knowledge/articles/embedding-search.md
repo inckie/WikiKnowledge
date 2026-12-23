@@ -111,6 +111,12 @@ knowledge/
 - If the cache does not exist, was built with another model or was not saved completely, the server schedules a background build without delaying startup.
 - `knowledge/.index/` is ignored by Git, ensuring local vectors remain machine-portable.
 
+### Sharing the Cache
+The web server and the plugins' stdio servers can work on the same knowledge base. Each process keeps its own index in memory, and all of them share the cache and the settings:
+- Reading and writing the cache takes the lock `.locks/_embeddings.lock` (see [[antigravity-plugin|Parallel Access & Atomic Lock Files]]). A process waits up to 5 seconds for it. If it cannot save, it keeps its index in memory and saves with the next update.
+- Each process computes vectors for the new text it sees. A stdio server sees articles that others added when `use_kb` is called again.
+- Turning embedding search on or off in the web UI reaches a stdio server with its next `use_kb`.
+
 ---
 
 ## 4. Hybrid Ranking Algorithm
@@ -127,7 +133,7 @@ knowledge/
 
 - **Exact keywords boosted**: Articles that match the user's literal keywords and conceptually align with the query rise to the top.
 - **Zero-keyword discovery**: Articles discussing the topic without using the exact keywords are surfaced seamlessly instead of returning "No results".
-- **Agents**: The MCP `search` tool lists up to 25 articles that contain the words, then up to 10 that are only similar in meaning, in a section of their own. Searches whose words match no article are still logged as misses for `kb_health`. The stdio server for several knowledge bases searches by keyword only.
+- **Agents**: The MCP `search` tool lists up to 25 articles that contain the words, then up to 10 that are only similar in meaning, in a section of their own. Searches whose words match no article are still logged as misses for `kb_health`. This includes agents that use the [[antigravity-plugin|Antigravity]] and [[claude-plugin|Claude Code]] plugins.
 - If embedding search is disabled, the system gracefully falls back to pure lexical search.
 
 ---

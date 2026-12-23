@@ -8,6 +8,7 @@ without running a central coordinator daemon.
 Lock layout:
     <kb_dir>/.locks/
     ├── _kb.lock                  # KB-wide lock (moves/renames/global refactors)
+    ├── _embeddings.lock          # Held while the shared embedding cache is read or written
     ├── kb.rev                    # Revision token bumped on every mutation
     └── articles/
         └── <safe_id>.lock        # Per-article lock
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 _UNSAFE_LOCK_CHARS = re.compile(r"[^A-Za-z0-9._-]+")
 _MAX_ACQUIRE_ATTEMPTS = 3
 _CORRUPT_LOCK_GRACE_SECONDS = 2.0
+_WAIT_INTERVAL_SECONDS = 0.05
 
 
 class LockError(Exception):
@@ -104,6 +106,7 @@ class KBLockManager:
         self.locks_dir = self.kb_dir / ".locks"
         self.articles_dir = self.locks_dir / "articles"
         self.kb_lock_path = self.locks_dir / "_kb.lock"
+        self.embeddings_lock_path = self.locks_dir / "_embeddings.lock"
         self.revision_path = self.locks_dir / "kb.rev"
 
     def ensure_locks_dir(self) -> None:
@@ -208,10 +211,14 @@ class KBLockManager:
         existing = _read_lock_payload(path)
         # Only unlink if we still own it (or if it's already unreadable/gone)
         if existing is None or existing.get("pid") == os.getpid():
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            # Windows refuses to delete a file while another process reads it.
+            for _ in range(20):
+                try:
+                    path.unlink(missing_ok=True)
+                    return
+                except OSError:
+                    time.sleep(0.01)
+            logger.warning("Could not remove lock file %s", path)
 
     def _check_kb_unlocked_for_others(self) -> None:
         if not self.kb_lock_path.exists():
@@ -254,6 +261,27 @@ class KBLockManager:
         finally:
             self._release_file(self.kb_lock_path)
 
+    @contextmanager
+    def lock_embeddings(self, wait_seconds: float = 5.0) -> Iterator[dict]:
+        """Acquire the lock of the embedding cache, waiting for other processes.
+
+        It is only held for the file access, so waiting is short. Blocks the
+        thread. Raises LockError if the lock is still taken after `wait_seconds`.
+        """
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            try:
+                payload = self._acquire_file(self.embeddings_lock_path, "_embeddings")
+                break
+            except (LockError, PermissionError):  # Windows: the file is just being deleted
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(_WAIT_INTERVAL_SECONDS)
+        try:
+            yield payload
+        finally:
+            self._release_file(self.embeddings_lock_path)
+
     def bump_revision(self) -> str:
         """Atomically write a new revision token to ``.locks/kb.rev``."""
         self.ensure_locks_dir()
@@ -290,6 +318,8 @@ class KBLockManager:
         candidates: list[Path] = []
         if self.kb_lock_path.exists():
             candidates.append(self.kb_lock_path)
+        if self.embeddings_lock_path.exists():
+            candidates.append(self.embeddings_lock_path)
         if self.articles_dir.is_dir():
             candidates.extend(sorted(self.articles_dir.glob("*.lock")))
 

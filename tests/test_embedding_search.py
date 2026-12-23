@@ -16,6 +16,7 @@ from wikiknowledge.core.search_log import top_misses
 from wikiknowledge.mcp_server import create_mcp_server
 from wikiknowledge.storage.factory import create_kb, open_storage
 from wikiknowledge.storage.models import Article, ArticleMeta, ArticleType
+from wikiknowledge.tools.mcp_stdio import create_stdio_mcp_server
 
 WORDS = ["gravity", "kitchen", "music"]
 
@@ -251,3 +252,51 @@ async def test_mcp_search_is_by_keyword_when_disabled(wiki):
     service = await wiki.service(enabled=False)
     assert await mcp_search(wiki, service, "song") == "No results for 'song'."
     assert "two:" in await mcp_search(wiki, service, "music")
+
+
+async def test_cache_is_not_saved_while_another_process_holds_the_lock(wiki, monkeypatch):
+    service = await wiki.service()
+    await settled(service)
+    saved = (service.cache_dir / "chunks.json").read_bytes()
+    lock = service._locks.lock_embeddings
+    monkeypatch.setattr(service._locks, "lock_embeddings", lambda: lock(wait_seconds=0))
+
+    with lock():
+        await wiki.save("one", "About gravity")
+        await settled(service)
+        assert found(service, "gravity") == {"one"}
+        assert (service.cache_dir / "chunks.json").read_bytes() == saved
+
+    await wiki.save("two", "About gravity")
+    await settled(service)
+    assert b"About gravity" in (service.cache_dir / "chunks.json").read_bytes()
+
+
+async def test_stdio_server_shares_settings_and_cache(wiki, monkeypatch):
+    monkeypatch.setattr(EmbeddingSearchService, "_get_model", lambda self: FakeModel())
+    mcp, manager = create_stdio_mcp_server(config_path=wiki.path / "none.json", client_name="plugin")
+
+    async def call(tool, **arguments):
+        return (await mcp.call_tool(tool, arguments))[0][0].text
+
+    async def search():
+        # Similar to the article about music, without its words
+        return await call("search", query="musical")
+
+    await call("use_kb", kb=str(wiki.path))
+    assert await search() == "No results for 'musical'."
+
+    # The web UI turns it on and builds the cache.
+    web = await wiki.service()
+    await settled(web)
+    await call("use_kb", kb=str(wiki.path))
+    plugin = manager.active.embedding_service
+    await settled(plugin)
+    text = await search()
+    assert "Similar in meaning" in text and "two:" in text
+
+    # What the plugin saves is in the cache for the next process.
+    await call("update_article", article_id="one", content="About gravity")
+    await settled(plugin)
+    chunks = json.loads((plugin.cache_dir / "chunks.json").read_text(encoding="utf-8"))
+    assert "Note: About gravity" in [c["text"] for c in chunks]

@@ -5,6 +5,12 @@
 :wk-categories: system-architecture
 
 The Embedding Search Service provides fast semantic search across WikiKnowledge articles using lightweight static embeddings (Model2Vec). It indexes all reachable wiki content (native markdown and virtual plugin articles) without blocking the FastAPI event loop.
+
+## Following Edits
+
+The service listens to the [[src:wikiknowledge/in-memory-index|in-memory index]] and updates its own index about a second after an article is saved, renamed, deleted or restored. An update chunks all articles again but only computes vectors for chunks whose text is new, so its cost is close to that of one keyword search. Edits that arrive close together share one update, and searches keep using the previous index until the new one is ready.
+
+The same update runs after a cached index is loaded, which picks up articles that changed while the server was not running. A full rebuild computes every vector again and is only needed after a failed build.
 """
 
 from __future__ import annotations
@@ -31,6 +37,9 @@ DEFAULT_CONFIG = {
     "min_score": 0.20,
     "top_k": 30,
 }
+
+# Seconds to wait after an edit, so that edits made close together share one update
+UPDATE_DELAY = 1.0
 
 
 class EmbeddingChunk:
@@ -91,6 +100,9 @@ class EmbeddingSearchService:
         self._chunks: list[EmbeddingChunk] = []
         self._matrix: Optional[np.ndarray] = None
         self._indexing_lock = asyncio.Lock()
+        self._sources: Optional[tuple] = None  # storage, index, source_manager
+        self._stale = False
+        self._update_task: Optional[asyncio.Task] = None
 
     @property
     def enabled(self) -> bool:
@@ -163,18 +175,21 @@ class EmbeddingSearchService:
         chunks_path = self.cache_dir / "chunks.json"
         meta_path = self.cache_dir / "meta.json"
 
-        if matrix_path.exists() and chunks_path.exists():
+        # meta.json is written last, so without it the other files may not belong together.
+        if meta_path.exists():
             try:
                 t0 = time.perf_counter()
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                if meta.get("model_name") != self.model_name:
+                    logger.info("Embedding cache was built with another model. Will re-index.")
+                    return False
                 self._matrix = np.load(matrix_path)
                 with open(chunks_path, "r", encoding="utf-8") as f:
-                    chunks_raw = json.load(f)
-                    self._chunks = [EmbeddingChunk.from_dict(c) for c in chunks_raw]
-
-                if meta_path.exists():
-                    with open(meta_path, "r", encoding="utf-8") as f:
-                        meta = json.load(f)
-                        self.last_indexed_at = meta.get("indexed_at")
+                    self._chunks = [EmbeddingChunk.from_dict(c) for c in json.load(f)]
+                if len(self._chunks) != len(self._matrix):
+                    raise ValueError("chunks and vectors do not match")
+                self.last_indexed_at = meta.get("indexed_at")
 
                 self.status = "ready"
                 logger.info(
@@ -193,7 +208,10 @@ class EmbeddingSearchService:
         return False
 
     async def initialize(self, storage, index, source_manager) -> None:
-        """Initialize the service on application startup."""
+        """Initialize the service on application startup and follow changes of the index."""
+        self._sources = (storage, index, source_manager)
+        if self.request_update not in index.change_listeners:
+            index.change_listeners.append(self.request_update)
         self.load_settings()
         cached = self.load_cache()
 
@@ -202,7 +220,7 @@ class EmbeddingSearchService:
                 logger.info("Embedding search enabled but cache missing. Scheduling background index build...")
                 asyncio.create_task(self.start_background_indexing(storage, index, source_manager))
             else:
-                self.status = "ready"
+                self.request_update()
         else:
             self.status = "idle" if not cached else "ready"
 
@@ -308,8 +326,14 @@ class EmbeddingSearchService:
 
         return chunks
 
-    def _process_and_save_index(self, articles_data: list[dict[str, Any]]) -> None:
-        """CPU-heavy processing: chunking, embedding generation, disk saving (runs in worker thread)."""
+    def _process_and_save_index(
+        self, articles_data: list[dict[str, Any]], reuse: bool
+    ) -> Optional[tuple[list[EmbeddingChunk], np.ndarray, str]]:
+        """CPU-heavy processing: chunking, embedding generation, disk saving (runs in worker thread).
+
+        With `reuse`, chunks whose text is already indexed keep their vector.
+        Returns the chunks, their vectors and the time, or None if nothing changed.
+        """
         t0 = time.perf_counter()
         all_chunks: list[EmbeddingChunk] = []
 
@@ -317,27 +341,36 @@ class EmbeddingSearchService:
             chunks = self._chunk_article(article)
             all_chunks.extend(chunks)
 
-        if not all_chunks:
-            self._chunks = []
-            self._matrix = None
-            return
+        known: dict[str, np.ndarray] = {}
+        if reuse and self._matrix is not None:
+            if [c.to_dict() for c in all_chunks] == [c.to_dict() for c in self._chunks]:
+                return None
+            known = {c.text: row for c, row in zip(self._chunks, self._matrix)}
 
-        texts = [c.text for c in all_chunks]
-        logger.info("Computing Model2Vec embeddings for %d chunks across %d articles...", len(texts), len(articles_data))
+        new_texts = list(dict.fromkeys(c.text for c in all_chunks if c.text not in known))
+        if new_texts:
+            logger.info(
+                "Computing Model2Vec embeddings for %d of %d chunks across %d articles...",
+                len(new_texts), len(all_chunks), len(articles_data),
+            )
+            raw_embeddings = self._get_model().encode(new_texts)
 
-        model = self._get_model()
-        raw_embeddings = model.encode(texts)
+            # Normalize rows to unit length for fast dot-product cosine similarity
+            norms = np.linalg.norm(raw_embeddings, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            known.update(zip(new_texts, (raw_embeddings / norms).astype(np.float32)))
 
-        # Normalize rows to unit length for fast dot-product cosine similarity
-        norms = np.linalg.norm(raw_embeddings, axis=1, keepdims=True)
-        norms[norms == 0] = 1.0
-        normalized_matrix = (raw_embeddings / norms).astype(np.float32)
+        if all_chunks:
+            normalized_matrix = np.stack([known[c.text] for c in all_chunks])
+        else:
+            normalized_matrix = np.zeros((0, 0), dtype=np.float32)
 
-        # Save to disk cache
+        # Save to disk cache. Without meta.json an interrupted save is not loaded.
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         matrix_path = self.cache_dir / "embeddings.npy"
         chunks_path = self.cache_dir / "chunks.json"
         meta_path = self.cache_dir / "meta.json"
+        meta_path.unlink(missing_ok=True)
 
         np.save(matrix_path, normalized_matrix)
 
@@ -353,31 +386,56 @@ class EmbeddingSearchService:
         with open(meta_path, "w", encoding="utf-8") as f:
             json.dump(meta, f, indent=2)
 
-        self._matrix = normalized_matrix
-        self._chunks = all_chunks
-        self.last_indexed_at = meta["indexed_at"]
         elapsed = time.perf_counter() - t0
         logger.info(
             "Embedding indexing complete in %.3fs (%d chunks, matrix shape: %s)",
-            elapsed, len(all_chunks), self._matrix.shape,
+            elapsed, len(all_chunks), normalized_matrix.shape,
         )
+        return all_chunks, normalized_matrix, meta["indexed_at"]
+
+    async def _build_index(self, storage, index, source_manager, reuse: bool) -> None:
+        """Index all reachable wiki content. The caller holds the lock."""
+        articles_data = await self._collect_articles(storage, index, source_manager)
+        # Offload CPU chunking and embedding inference to a worker thread
+        result = await asyncio.to_thread(self._process_and_save_index, articles_data, reuse)
+        if result:
+            # Assigned together on the event loop, so a search never sees half of it.
+            self._chunks, self._matrix, self.last_indexed_at = result
+
+    def request_update(self) -> None:
+        """Bring the index up to date in the background, soon after an edit."""
+        if not self.enabled or self.status not in ("ready", "indexing"):
+            return
+        self._stale = True
+        if self._update_task is None or self._update_task.done():
+            self._update_task = asyncio.create_task(self._update_while_stale())
+
+    async def _update_while_stale(self) -> None:
+        while self._stale:
+            await asyncio.sleep(UPDATE_DELAY)
+            async with self._indexing_lock:
+                self._stale = False
+                if not self.enabled or self.status != "ready":
+                    return
+                try:
+                    await self._build_index(*self._sources, reuse=True)
+                    self.last_error = None
+                except Exception as e:
+                    # The previous index stays in use, and the next edit tries again.
+                    self.last_error = str(e)
+                    logger.error("Embedding index update failed: %s", e, exc_info=True)
 
     async def start_background_indexing(self, storage, index, source_manager) -> None:
         """Run non-blocking background indexing task."""
-        if self._indexing_lock.locked():
+        if self.status == "indexing":
             logger.info("Embedding indexing already running. Skipping duplicate call.")
             return
 
+        self.status = "indexing"
         async with self._indexing_lock:
-            self.status = "indexing"
             self.last_error = None
             try:
-                # Step 1: Collect reachable wiki content
-                articles_data = await self._collect_articles(storage, index, source_manager)
-
-                # Step 2: Offload CPU chunking and embedding inference to worker thread
-                await asyncio.to_thread(self._process_and_save_index, articles_data)
-
+                await self._build_index(storage, index, source_manager, reuse=False)
                 self.status = "ready"
             except Exception as e:
                 self.status = "error"

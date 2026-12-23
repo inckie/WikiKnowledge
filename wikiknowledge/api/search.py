@@ -215,6 +215,9 @@ async def update_embedding_settings(request: Request, body: EmbeddingSettingsReq
         index = request.app.state.index
         source_manager = request.app.state.source_manager
         asyncio.create_task(service.start_background_indexing(storage, index, source_manager))
+    elif body.enabled:
+        # Articles may have changed while it was off.
+        service.request_update()
     return EmbeddingStatusResponse(**service.get_status())
 
 
@@ -298,11 +301,13 @@ async def search_articles(request: Request, q: str = ""):
         aid = sem["id"]
         if aid not in combined:
             meta = index.get_meta(aid)
+            if not meta:
+                continue  # deleted or renamed since the last index update
             combined[aid] = {
                 "id": aid,
                 "title": sem["title"],
                 "type": sem["type"],
-                "source_type": source_type_str(meta) if meta else "native",
+                "source_type": source_type_str(meta),
                 "tags": sem["tags"],
                 "match_type": "semantic",
                 "score": sem["score"],

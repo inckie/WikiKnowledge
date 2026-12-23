@@ -69,8 +69,16 @@ To prevent index bloat and keep search results strictly relevant to curated know
 Embedding operations must never block the FastAPI event loop or delay HTTP requests. 
 - When enabled via settings, index construction is triggered as a background task.
 - Heavy tokenization, Model2Vec inference, and file I/O run inside worker threads via `asyncio.to_thread`.
-- An `asyncio.Lock` prevents duplicate or concurrent index builds.
+- An `asyncio.Lock` prevents concurrent index builds.
 - Status transitions through `idle` → `indexing` → `ready` (or `error`).
+
+### Automatic Updates
+While embedding search is enabled, the index follows the articles. No manual rebuild is needed after an edit.
+- About a second after an article is saved, renamed, deleted or restored, in the web UI or through MCP, the index is updated in the background. Edits made close together share one update.
+- Only chunks with new text get a new vector. All others keep theirs.
+- Searches use the previous index until the update is done, and the status stays `ready`. If an update fails, the error is shown in the settings and the next edit tries again.
+- Changes made while the server was off, or while embedding search was disabled, are picked up when it starts or is enabled again.
+- Files changed on disk while the server runs, for example by git or another process, are picked up after the `rebuild_index` MCP tool, or with the next edit if the article was already known.
 
 ### Semantic Chunking
 Articles are chunked to allow fine-grained semantic matches without losing parent context:
@@ -99,7 +107,8 @@ knowledge/
 ```
 
 - When the server starts with embedding search enabled, the pre-computed cache loads in **~3 milliseconds**.
-- If the cache does not exist, the server schedules a background build without delaying startup.
+- After loading, the cache is compared with the current articles and updated where they differ.
+- If the cache does not exist, was built with another model or was not saved completely, the server schedules a background build without delaying startup.
 - `knowledge/.index/` is ignored by Git, ensuring local vectors remain machine-portable.
 
 ---
@@ -139,7 +148,7 @@ Settings are stored in `knowledge/.settings/search_config.json`:
 The System Settings page provides an **Embedding Search (Model2Vec)** card:
 - **Toggle Checkbox**: Enables or disables semantic search dynamically.
 - **Index Status Badge**: Displays live status (`● READY`, `⏳ INDEXING...`, `DISABLED`, or `ERROR`) along with article and chunk counts.
-- **Rebuild Index Button**: Triggers an on-demand background rebuild with real-time polling.
+- **Rebuild Index Button**: Computes all vectors again in the background, with real-time polling. Normal edits do not need it.
 
 ### Search Display Layout
 - **Sidebar Dropdown**: Designed with a **title-first layout**. The article title appears prominently on the first line, with type, origin, and semantic match chips located on a secondary row below to ensure article names are never crowded or obscured.

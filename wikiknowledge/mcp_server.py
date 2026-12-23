@@ -306,6 +306,7 @@ def create_mcp_server(
                     modified=current_meta.modified,
                 )
                 index._all_meta[article_id] = updated_meta
+                index.notify_changed()
                 return f"Updated metadata for Google Drive article '{article_id}'"
             except Exception as e:
                 return f"Error updating metadata: {e}"

@@ -3,7 +3,7 @@ categories:
 - overview
 created: '2026-06-19T21:00:00+00:00'
 id: system-architecture
-modified: '2026-12-22T11:57:10.585609+00:00'
+modified: '2026-12-23T00:21:07.474712+00:00'
 tags:
 - architecture
 - overview
@@ -44,6 +44,9 @@ flowchart TD
 ### [[antigravity-plugin|Antigravity Plugin & Direct-Disk Multi-KB Stdio MCP]]
 Direct-on-disk multi-KB stdio MCP server (`wikiknowledge.tools.mcp_stdio`), atomic lock-file coordination under `.locks/` (`wikiknowledge/core/locks.py`), and the bundled `plugins/antigravity/` package for port-free agent access and on-the-fly knowledge base creation.
 
+### [[claude-plugin|Claude Code Plugin]]
+The `plugins/claude/` package and repository-root marketplace catalog, and how they differ from the Antigravity plugin (user option for the checkout path, `SessionStart` hook for always-on rules).
+
 ### [[embedding-search|Embedding Search & Hybrid Retrieval Architecture]]
 Explains the vector search engine built on Model2Vec (`minishlab/potion-base-8M`), non-blocking background indexing, chunking strategy, and the hybrid retrieval ranking algorithm.
 
@@ -75,7 +78,7 @@ Outlines how WikiKnowledge abstracts data storage, allowing swapping between fla
 Records searches that returned no matches or only partial matches so `kb_health` can surface missing articles and knowledge gaps.
 
 ### [[local-setup-and-mcp|Local Setup and MCP Configuration]]
-The deployment instructions for standing up the backend architecture locally and configuring the Model Context Protocol (including SSE clients and the Antigravity stdio plugin).
+The deployment instructions for standing up the backend architecture locally and configuring the Model Context Protocol (including SSE clients and the Antigravity and Claude Code stdio plugins).
 
 ### [[knowledge-sources|Knowledge Sources]]
 The architecture behind the plugin system that allows external data (like source code or Google Drive) to be indexed natively into the knowledge graph.

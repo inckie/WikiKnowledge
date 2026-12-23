@@ -1,0 +1,15 @@
+{
+  "description": "Loads the WikiKnowledge safety rules into context at session start",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/rules/AGENTS.md\""
+          }
+        ]
+      }
+    ]
+  }
+}

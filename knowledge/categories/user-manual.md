@@ -3,7 +3,7 @@ categories:
 - overview
 created: '2026-06-21T10:00:00+00:00'
 id: user-manual
-modified: '2026-12-22T11:57:10.809624+00:00'
+modified: '2026-12-23T00:21:07.474712+00:00'
 tags:
 - user-manual
 - guide
@@ -24,6 +24,9 @@ The primary manual for AI agents, outlining the strict step-by-step workflow for
 
 ### [[antigravity-plugin|Antigravity Plugin & Direct-Disk Multi-KB Stdio MCP]]
 Setup, usage, and multi-KB lifecycle tools (`list_kbs`, `use_kb`, `init_kb`, `kb_locks`) for connecting Antigravity directly to local knowledge bases on disk with atomic lock-file coordination.
+
+### [[claude-plugin|Claude Code Plugin]]
+Installing and configuring the bundled Claude Code plugin, which connects Claude Code to local knowledge bases on disk through the same multi-KB stdio server.
 
 ### [[ai-settings-and-mcp-binding|AI Settings and Web UI Configuration]]
 Instructions on configuring your AI settings via the Web UI and using the Floating AI Chat Window.

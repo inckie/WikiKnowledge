@@ -113,7 +113,7 @@ When an article is saved:
 The abstraction is designed to support:
 
 - **MongoDB** — frontmatter fields become document fields, content stored as a text field, categories and tags become indexed arrays
-- **SQLite** — lightweight embedded database for single-user deployments
+- **SQLite** — embedded database with revision history for a multiuser web deployment. The storage core exists as an experiment in [[src:wikiknowledge/sqlite-revision-store|sqlite-revision-store]], and an adapter to this interface is still missing
 - **Git-backed** — wraps the markdown backend with automatic git commits on every save
 """
 

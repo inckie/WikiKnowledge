@@ -3,7 +3,7 @@ categories:
 - user-manual
 created: '2026-07-06T08:08:08.414776+00:00'
 id: ai-source-code-annotations
-modified: '2026-07-18T07:23:55.710350+00:00'
+modified: '2026-12-23T04:18:24.396411+00:00'
 tags:
 - ai
 - code-generation
@@ -79,4 +79,5 @@ Use Javadoc / KDoc `@` tags in the file-level or top-level `/** ... */` block co
 
 ## Best Practices for AI Agents
 - **Avoid Duplication**: Never copy internal class details or specific interface layouts into the central WikiKnowledge UI. That information belongs strictly inside these source code short articles.
+- **Link to the Laws**: When a module is shaped by a project law, link to the law instead of copying it. The link lets `get_backlinks` find the module when the law changes. See [[top-down-waves|Top-Down Waves]].
 - **Explain the "How"**: The wiki explains the "What" (Functional Requirements). Your source code article must explain the "How" (Implementation Details and interface contracts).

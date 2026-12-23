@@ -9,6 +9,7 @@ const App = {
     _resources: [],
     _currentView: 'welcome',
     _currentArticleId: null,
+    _hasHistory: false,
 
     /**
      * Initialize the application.
@@ -22,7 +23,7 @@ const App = {
         this._initSidebarResizer();
 
         // Load initial data
-        await this._loadArticles();
+        await Promise.all([this._loadArticles(), this._loadCapabilities()]);
 
         // Bind navigation
         this._bindNav();
@@ -37,6 +38,15 @@ const App = {
 
         // Initialize AI floating chat
         Chat.init();
+    },
+
+    /**
+     * Show the history features only if the knowledge base keeps history.
+     */
+    async _loadCapabilities() {
+        const { history } = await API.fetchCapabilities().catch(() => ({ history: false }));
+        this._hasHistory = history;
+        document.getElementById('btn-deleted').style.display = history ? '' : 'none';
     },
 
     /**
@@ -94,6 +104,14 @@ const App = {
             this._showArticle(articleId, anchor);
         } else if (route === 'edit' && param) {
             this._showEditor(decodeURIComponent(param));
+        } else if (route === 'history' && param) {
+            this._showView('history');
+            this._currentArticleId = decodeURIComponent(param);
+            ArticleHistory.open(this._currentArticleId);
+        } else if (route === 'deleted') {
+            this._showView('history');
+            this._currentArticleId = null;
+            ArticleHistory.openDeleted();
         } else if (route === 'new') {
             const urlParams = new URLSearchParams(queryString);
             const prefillId = urlParams.get('id');
@@ -149,6 +167,7 @@ const App = {
 
         // Standard Edit/Delete only for local articles
         document.getElementById('btn-edit').style.display = isVirtual ? 'none' : '';
+        document.getElementById('btn-history').style.display = isVirtual || !this._hasHistory ? 'none' : '';
         const btnDelete = document.getElementById('btn-delete');
         btnDelete.style.display = isVirtual ? 'none' : '';
         delete btnDelete.dataset.isResource;
@@ -197,6 +216,7 @@ const App = {
             
             if (data.type === 'resource') {
                 document.getElementById('btn-edit').style.display = 'none';
+                document.getElementById('btn-history').style.display = 'none';
                 btnDelete.style.display = '';
                 btnDelete.dataset.isResource = 'true';
                 editMetaBtn.style.display = '';
@@ -627,12 +647,24 @@ const App = {
             }
         });
 
+        // History
+        document.getElementById('btn-history').addEventListener('click', () => {
+            if (this._currentArticleId) {
+                window.location.hash = `#/history/${encodeURIComponent(this._currentArticleId)}`;
+            }
+        });
+        document.getElementById('btn-deleted').addEventListener('click', () => {
+            window.location.hash = '#/deleted';
+        });
+
         // Delete
         document.getElementById('btn-delete').addEventListener('click', async () => {
             if (!this._currentArticleId) return;
-            if (!confirm(`Delete "${this._currentArticleId}"? This cannot be undone.`)) return;
-
             const isResource = document.getElementById('btn-delete').dataset.isResource === 'true';
+            const consequence = this._hasHistory && !isResource
+                ? 'You can restore it from Deleted Articles.'
+                : 'This cannot be undone.';
+            if (!confirm(`Delete "${this._currentArticleId}"? ${consequence}`)) return;
 
             try {
                 if (isResource) {

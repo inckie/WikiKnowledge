@@ -48,6 +48,9 @@ class Article(BaseModel):
     """Full article: metadata + markdown body content."""
     meta: ArticleMeta
     content: str = ""
+    # Set by backends with history when they read an article. Saving an article
+    # that carries it fails if someone else has saved a newer revision since.
+    revision: Optional[int] = Field(default=None, exclude=True)
 
     @property
     def id(self) -> str:
@@ -56,6 +59,25 @@ class Article(BaseModel):
     @property
     def title(self) -> str:
         return self.meta.title
+
+
+class ArticleRevision(BaseModel):
+    """One entry in the history of an article."""
+    revision: int
+    operation: str  # create, update, rename, delete or restore
+    article_id: str  # the ID at that time
+    author: str
+    saved: datetime
+
+
+class DeletedArticle(BaseModel):
+    """A deleted article that can be brought back."""
+    key: str  # permanent, because several deleted articles can share an ID
+    id: str
+    title: str
+    type: ArticleType
+    author: str  # who deleted it
+    deleted: datetime
 
 
 class WikiLink(BaseModel):

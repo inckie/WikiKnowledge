@@ -17,6 +17,7 @@ Both read the same `config.json`, so the two can be used side by side.
 |---------|---------|
 | `kbctl list` | every configured knowledge base, with port, status, owner and lease count |
 | `kbctl status [name]` | the same view, narrowed to one instance |
+| `kbctl init <name> <folder> [--sqlite]` | create an empty knowledge base and add it to `config.json` on the next free port |
 | `kbctl doctor` | report configuration defects — missing directories, duplicate ports |
 | `kbctl up <name> [--pin]` | start an instance and wait until its API answers |
 | `kbctl ensure <name>` | print the base URL, starting the instance only if needed |
@@ -91,6 +92,37 @@ def load_config(config_path: Path) -> dict[str, KnowledgeBase]:
             kb_dir=(base / kb_dir).resolve() if kb_dir else None,
         )
     return kbs
+
+
+def register(config_path: Path, name: str, kb_dir: Path) -> KnowledgeBase:
+    """Add a knowledge base to config.json with the next free port.
+
+    A folder that is already registered keeps its entry. A name that belongs to
+    another folder gets a numeric suffix.
+    """
+    config_path = Path(config_path)
+    raw = {"knowledge_bases": {}}
+    if config_path.exists():
+        raw = json.loads(config_path.read_text(encoding="utf-8"))
+    entries = raw.setdefault("knowledge_bases", {})
+    target = Path(kb_dir).resolve()
+    base = config_path.resolve().parent
+
+    for existing_name, entry in entries.items():
+        if (base / (entry.get("kb_dir") or "knowledge")).resolve() == target:
+            return KnowledgeBase(existing_name, int(entry["port"]), target)
+
+    port = max((int(entry["port"]) for entry in entries.values() if "port" in entry), default=8000) + 1
+    final_name = name
+    suffix = 2
+    while final_name in entries:
+        final_name = f"{name}-{suffix}"
+        suffix += 1
+
+    entries[final_name] = {"kb_dir": str(target), "port": port}
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
+    return KnowledgeBase(final_name, port, target)
 
 
 OWNER_KBCTL = "kbctl"
@@ -586,6 +618,29 @@ def _cmd_status(args, kbs, runtime) -> int:
     return 0
 
 
+def _cmd_init(args, kbs, runtime) -> int:
+    import asyncio
+
+    from wikiknowledge.storage.base import edit_author
+    from wikiknowledge.storage.factory import create_kb
+
+    kb_dir = args.folder.expanduser().resolve()
+    if args.name in kbs and kbs[args.name].kb_dir != kb_dir:
+        raise KbctlError(f"{args.name!r} is already configured for {kbs[args.name].kb_dir}")
+
+    edit_author.set("kbctl")
+    title = args.title or f"{args.name} Knowledge Base"
+    try:
+        created = asyncio.run(create_kb(kb_dir, title, "sqlite" if args.sqlite else None))
+    except ValueError as error:
+        raise KbctlError(str(error)) from None
+
+    kb = register(args.config, args.name, kb_dir)
+    print(f"{'created' if created else 'kept existing'} {kb_dir}")
+    print(f"registered as {kb.name} on port {kb.port}; start it with: kbctl up {kb.name}")
+    return 0
+
+
 def _cmd_doctor(args, kbs, runtime) -> int:
     problems = diagnose(kbs)
     for problem in problems:
@@ -668,6 +723,12 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("list", help="show every configured knowledge base").set_defaults(func=_cmd_list)
     sub.add_parser("doctor", help="check the config for defects").set_defaults(func=_cmd_doctor)
 
+    init = with_name("init", "create an empty knowledge base and add it to the config")
+    init.add_argument("folder", type=Path)
+    init.add_argument("--sqlite", action="store_true", help="keep it in one SQLite file with history")
+    init.add_argument("--title", help="title of the overview article")
+    init.set_defaults(func=_cmd_init)
+
     status = sub.add_parser("status", help="show one knowledge base, or all of them")
     status.add_argument("name", nargs="?")
     status.set_defaults(func=_cmd_status)
@@ -708,8 +769,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kbs = load_config(args.config)
     except FileNotFoundError:
-        print(f"kbctl: no config at {args.config}", file=sys.stderr)
-        return 1
+        if args.command != "init":
+            print(f"kbctl: no config at {args.config}", file=sys.stderr)
+            return 1
+        kbs = {}
 
     runtime = Runtime(state_dir=args.state_dir)
     try:

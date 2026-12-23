@@ -16,19 +16,42 @@ import diff_match_patch as dmp_module
 
 from mcp.server.fastmcp import FastMCP
 
-from wikiknowledge.core.article_content import is_virtual, read_article
+from wikiknowledge.core.article_content import is_virtual, load_for_edit, read_article
 from wikiknowledge.core.graph import KnowledgeGraph
+from wikiknowledge.core.history import diff_revision, restore_revision
 from wikiknowledge.core.locks import KBLockManager, LockError
 from wikiknowledge.core.search_log import record_miss, top_misses
 from wikiknowledge.core.text_search import lexical_search
 from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
-from wikiknowledge.storage.base import StorageBackend
+from wikiknowledge.storage.base import (
+    EditConflictError,
+    HistoryNotSupportedError,
+    StorageBackend,
+    edit_author,
+)
 from wikiknowledge.storage.models import (
     Article,
     ArticleMeta,
     ArticleType,
     ResourceMeta,
 )
+
+
+class _KnowledgeMCP(FastMCP):
+    """FastMCP that records which client makes a change."""
+
+    default_author = "mcp"
+
+    async def call_tool(self, name, arguments):
+        try:
+            author = self.get_context().session.client_params.clientInfo.name
+        except (AttributeError, ValueError):
+            author = self.default_author
+        token = edit_author.set(author)
+        try:
+            return await super().call_tool(name, arguments)
+        finally:
+            edit_author.reset(token)
 
 
 def create_mcp_server(
@@ -44,7 +67,7 @@ def create_mcp_server(
     (via IDE integration) to read, write, and query articles.
     """
 
-    mcp = FastMCP(
+    mcp = _KnowledgeMCP(
         "WikiKnowledge",
         instructions=(
             "WikiKnowledge is a hierarchical knowledge graph system built over "
@@ -55,6 +78,8 @@ def create_mcp_server(
             "Use these tools to read, create, update, and query articles."
         ),
     )
+    mcp.default_author = client_name
+
     def _get_kb_dir() -> Path | None:
         # Local folder of the KB; None when no KB is active (and for mocks in tests).
         # Resolved dynamically so proxied/switchable backends return the active KB dir.
@@ -154,6 +179,7 @@ def create_mcp_server(
         tags: list[str],
         categories: list[str],
         content: str,
+        base_modified: str | None = None,
     ) -> str:
         """Create or update an article.
 
@@ -164,6 +190,8 @@ def create_mcp_server(
             tags: List of freeform tags.
             categories: List of category article IDs this article belongs to.
             content: Markdown body content (without frontmatter).
+            base_modified: When replacing an article, the `modified` value from your
+                get_article call. The save is refused if someone changed the article since.
 
         Returns confirmation with the saved article ID.
         """
@@ -177,10 +205,14 @@ def create_mcp_server(
 
                 # Preserve original created timestamp if updating
                 created = datetime.now(timezone.utc)
+                revision = None
+                if is_new and base_modified:
+                    return f"Error: Article '{article_id}' not found. It was deleted or renamed after you read it."
                 if not is_new:
                     try:
-                        existing = await storage.get_article(article_id)
+                        existing = await load_for_edit(storage, article_id, base_modified)
                         created = existing.meta.created
+                        revision = existing.revision
                     except KeyError:
                         pass
 
@@ -195,13 +227,14 @@ def create_mcp_server(
                         modified=datetime.now(timezone.utc),
                     ),
                     content=content,
+                    revision=revision,
                 )
 
                 meta = await storage.save_article(article)
                 index.rebuild_article(article_id, meta, content)
                 if lock_mgr:
                     lock_mgr.bump_revision()
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
 
         action = "Created" if is_new else "Updated"
@@ -216,6 +249,7 @@ def create_mcp_server(
         categories: list[str] | None = None,
         content: str | None = None,
         content_patches: str | None = None,
+        base_modified: str | None = None,
     ) -> str:
         """Update an existing article using partial metadata, full content replacement, or diff-match-patch patches.
 
@@ -227,6 +261,9 @@ def create_mcp_server(
             categories: List of category article IDs (optional).
             content: Entire new Markdown body content (optional).
             content_patches: Patches in standard diff-match-patch text format (optional).
+            base_modified: The `modified` value from your get_article call (optional). The
+                update is refused if someone changed the article since. Always pass it with
+                `content`, because that replaces the whole body.
 
         Returns confirmation of the update.
         """
@@ -277,7 +314,7 @@ def create_mcp_server(
         try:
             with (lock_mgr.lock_article(article_id) if lock_mgr else nullcontext()):
                 try:
-                    existing = await storage.get_article(article_id)
+                    existing = await load_for_edit(storage, article_id, base_modified)
                 except KeyError:
                     return f"Error: Article '{article_id}' not found"
 
@@ -307,7 +344,7 @@ def create_mcp_server(
                 index.rebuild_article(article_id, meta, existing.content)
                 if lock_mgr:
                     lock_mgr.bump_revision()
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
 
         return f"Updated article '{article_id}'"
@@ -323,7 +360,7 @@ def create_mcp_server(
                 if lock_mgr:
                     lock_mgr.bump_revision()
             return f"Deleted article '{article_id}'"
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
         except KeyError:
             return f"Error: Article '{article_id}' not found"
@@ -338,7 +375,8 @@ def create_mcp_server(
         categories: list[str] | None = None,
         content: str | None = None,
         content_patches: str | None = None,
-        update_links: bool = True
+        update_links: bool = True,
+        base_modified: str | None = None,
     ) -> str:
         """Rename an article and optionally update all references to it globally.
         
@@ -352,6 +390,8 @@ def create_mcp_server(
             content: Optional new content (full replacement).
             content_patches: Optional patches string in diff-match-patch format.
             update_links: Whether to update all wiki links and category references globally.
+            base_modified: The `modified` value from your get_article call (optional). The
+                move is refused if someone changed the article since.
         """
         from wikiknowledge.core.refactor import rename_article
         lock_mgr = _get_lock_manager()
@@ -366,11 +406,11 @@ def create_mcp_server(
             }
             updates = {k: v for k, v in updates.items() if v is not None}
             with (lock_mgr.lock_kb() if lock_mgr else nullcontext()):
-                await rename_article(storage, index, article_id, new_id, updates, update_links)
+                await rename_article(storage, index, article_id, new_id, updates, update_links, base_modified)
                 if lock_mgr:
                     lock_mgr.bump_revision()
             return f"Moved article '{article_id}' to '{new_id}'"
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
         except KeyError:
             return f"Error: Article '{article_id}' not found"
@@ -398,12 +438,20 @@ def create_mcp_server(
                 if lock_mgr:
                     lock_mgr.bump_revision()
             return f"Moved resource '{resource_id}' to '{new_id}'"
-        except LockError as e:
+        except (LockError, EditConflictError) as e:
             return f"Error: {e}"
         except KeyError:
             return f"Error: Resource '{resource_id}' not found"
         except (ValueError, FileExistsError) as e:
             return f"Error: {e}"
+
+    try:
+        offer_history = storage.has_history
+    except RuntimeError:
+        # No KB is active yet, and the one opened later may have history.
+        offer_history = True
+    if offer_history:
+        _add_history_tools(mcp, storage, index, _get_lock_manager)
 
     @mcp.tool()
     async def get_backlinks(article_id: str) -> str:
@@ -945,3 +993,106 @@ def create_mcp_server(
 
     return mcp
 
+
+def _add_history_tools(mcp: FastMCP, storage: StorageBackend, index: KnowledgeIndex, get_lock_manager) -> None:
+    """Add the tools for storage backends that keep history."""
+
+    @mcp.tool()
+    async def get_article_history(article_id: str, limit: int = 20) -> str:
+        """List the revisions of an article with author and time, latest first.
+
+        Args:
+            article_id: ID of an existing article. History from before a rename is included.
+            limit: Maximum number of revisions to list.
+        """
+        try:
+            revisions = await storage.get_article_history(article_id)
+        except HistoryNotSupportedError as e:
+            return f"Error: {e}"
+        except KeyError:
+            return f"Error: Article '{article_id}' not found"
+
+        lines = [f"{len(revisions)} revision(s) of '{article_id}', latest first:\n"]
+        for r in revisions[:limit]:
+            note = f" as '{r.article_id}'" if r.article_id != article_id else ""
+            lines.append(f"- {r.revision}: {r.operation}{note} by {r.author}, {r.saved.isoformat()}")
+        if len(revisions) > limit:
+            lines.append(f"({len(revisions) - limit} older not shown)")
+        return "\n".join(lines)
+
+    @mcp.tool()
+    async def get_article_revision(article_id: str, revision: int, diff: str | None = None) -> str:
+        """Read an old revision of an article, or see what changed.
+
+        Args:
+            article_id: ID of an existing article.
+            revision: Revision number from get_article_history.
+            diff: Omit it to get the full article. 'previous' returns what this revision
+                changed, 'current' returns what has changed since it, both as a unified diff.
+        """
+        if diff not in (None, "previous", "current"):
+            return "Error: diff must be 'previous' or 'current'"
+        try:
+            if diff:
+                return await diff_revision(storage, article_id, revision, diff) or "No changes."
+            article = await storage.get_article_revision(article_id, revision)
+        except (HistoryNotSupportedError, ValueError) as e:
+            return f"Error: {e}"
+        except KeyError as e:
+            return f"Error: {e.args[0]}"
+        meta = article.meta
+        return (
+            f"---\nid: {meta.id}\ntitle: {meta.title}\ntype: {meta.type.value}\n"
+            f"tags: {meta.tags}\ncategories: {meta.categories}\nrevision: {revision}\n---\n\n"
+            f"{article.content}"
+        )
+
+    @mcp.tool()
+    async def list_deleted_articles() -> str:
+        """List deleted articles that restore_article can bring back, latest first."""
+        try:
+            deleted = await storage.list_deleted_articles()
+        except HistoryNotSupportedError as e:
+            return f"Error: {e}"
+        if not deleted:
+            return "No deleted articles."
+        return "\n".join(
+            f"- {d.id}: \"{d.title}\" deleted by {d.author}, {d.deleted.isoformat()}" for d in deleted
+        )
+
+    @mcp.tool()
+    async def restore_article(
+        article_id: str, revision: int | None = None, base_modified: str | None = None
+    ) -> str:
+        """Return an article to an old revision, or bring back a deleted article.
+
+        The restored version is saved as a new revision, so nothing is lost.
+
+        Args:
+            article_id: ID of the article.
+            revision: Revision number from get_article_history. Omit it to bring back the
+                most recently deleted article with this ID.
+            base_modified: The `modified` value from your get_article call (optional). The
+                restore is refused if someone changed the article since.
+        """
+        lock_mgr = get_lock_manager()
+        try:
+            with (lock_mgr.lock_article(article_id) if lock_mgr else nullcontext()):
+                if revision is not None:
+                    await restore_revision(storage, index, article_id, revision, base_modified)
+                    done = f"Restored '{article_id}' to revision {revision}"
+                else:
+                    deleted = await storage.list_deleted_articles()
+                    key = next((d.key for d in deleted if d.id == article_id), None)
+                    if key is None:
+                        return f"Error: No deleted article '{article_id}'"
+                    article = await storage.undelete_article(key)
+                    index.rebuild_article(article_id, article.meta, article.content)
+                    done = f"Brought back deleted article '{article_id}'"
+                if lock_mgr:
+                    lock_mgr.bump_revision()
+            return done
+        except (LockError, EditConflictError, HistoryNotSupportedError, ValueError) as e:
+            return f"Error: {e}"
+        except KeyError as e:
+            return f"Error: {e.args[0]}"

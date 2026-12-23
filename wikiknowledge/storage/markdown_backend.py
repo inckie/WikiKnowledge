@@ -10,7 +10,6 @@ The MarkdownStorageBackend implements the StorageBackend contract using the loca
 from __future__ import annotations
 
 import logging
-import mimetypes
 import os
 import shutil
 import tempfile
@@ -22,9 +21,6 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-import frontmatter
-import yaml
-
 from wikiknowledge.core.parser import extract_wiki_links
 from wikiknowledge.core.plugins.base import get_optimal_worker_count
 from wikiknowledge.storage.base import IndexSnapshot, StorageBackend
@@ -35,6 +31,12 @@ from wikiknowledge.storage.models import (
     Resource,
     ResourceMeta,
     WikiLink,
+)
+from wikiknowledge.storage.serialization import (
+    parse_article,
+    parse_resource_meta,
+    serialize_article,
+    serialize_resource_meta,
 )
 
 
@@ -430,99 +432,31 @@ class MarkdownStorageBackend(StorageBackend):
 
     def _read_file(self, path: Path) -> Article:
         """Parse a markdown file into an Article object."""
-        with path.open("r", encoding="utf-8") as f:
-            post = frontmatter.load(f)
-
-        meta = ArticleMeta(
-            id=post.get("id", path.stem),
-            title=post.get("title", path.stem),
-            type=ArticleType(post.get("type", "leaf")),
-            tags=post.get("tags", []),
-            categories=post.get("categories", []),
-            created=post.get("created", datetime.now(timezone.utc)),
-            modified=post.get("modified", datetime.now(timezone.utc)),
-        )
-
-        return Article(meta=meta, content=post.content)
+        written = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+        return parse_article(path.read_text(encoding="utf-8"), path.stem, written)
 
     def _write_file_atomic(self, path: Path, article: Article) -> None:
-        """Write an article to disk atomically (temp file + rename)."""
-        post = frontmatter.Post(
-            content=article.content,
-            **{
-                "id": article.meta.id,
-                "title": article.meta.title,
-                "type": article.meta.type.value,
-                "tags": article.meta.tags,
-                "categories": article.meta.categories,
-                "created": article.meta.created.isoformat(),
-                "modified": article.meta.modified.isoformat(),
-            },
-        )
+        """Write an article to disk atomically."""
+        self._write_text_atomic(path, serialize_article(article), ".md.tmp")
 
-        serialized = frontmatter.dumps(post)
+    def _read_resource_meta(self, meta_path: Path) -> ResourceMeta:
+        """Parse a .meta YAML sidecar file into a ResourceMeta object."""
+        return parse_resource_meta(meta_path.read_text(encoding="utf-8"), meta_path.name)
 
-        # Write to temp file in same directory, then rename
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(path.parent), suffix=".md.tmp"
-        )
+    def _write_resource_meta(self, meta_path: Path, meta: ResourceMeta) -> None:
+        """Write a ResourceMeta to a .meta YAML sidecar file atomically."""
+        self._write_text_atomic(meta_path, serialize_resource_meta(meta), ".meta.tmp")
+
+    def _write_text_atomic(self, path: Path, text: str, suffix: str) -> None:
+        """Write to a temp file in the same directory, then rename it."""
+        fd, tmp_path = tempfile.mkstemp(dir=str(path.parent), suffix=suffix)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(serialized)
+                f.write(text)
             # Atomic rename (works on same filesystem)
             os.replace(tmp_path, str(path))
         except Exception:
             # Clean up temp file on failure
-            if os.path.exists(tmp_path):
-                os.unlink(tmp_path)
-            raise
-
-    def _read_resource_meta(self, meta_path: Path) -> ResourceMeta:
-        """Parse a .meta YAML sidecar file into a ResourceMeta object."""
-        text = meta_path.read_text(encoding="utf-8")
-        data = yaml.safe_load(text)
-
-        # Derive filename from meta_path: e.g. "logo.svg.meta" → "logo.svg"
-        filename = meta_path.name
-        if filename.endswith(".meta"):
-            filename = filename[:-5]  # strip ".meta"
-
-        return ResourceMeta(
-            id=data.get("id", meta_path.stem),
-            title=data.get("title", filename),
-            filename=data.get("filename", filename),
-            mime_type=data.get("mime_type", mimetypes.guess_type(filename)[0] or "application/octet-stream"),
-            tags=data.get("tags", []),
-            categories=data.get("categories", []),
-            related=data.get("related", []),
-            description=data.get("description", ""),
-            created=data.get("created", datetime.now(timezone.utc)),
-            modified=data.get("modified", datetime.now(timezone.utc)),
-        )
-
-    def _write_resource_meta(self, meta_path: Path, meta: ResourceMeta) -> None:
-        """Write a ResourceMeta to a .meta YAML sidecar file atomically."""
-        data = {
-            "id": meta.id,
-            "title": meta.title,
-            "filename": meta.filename,
-            "mime_type": meta.mime_type,
-            "tags": meta.tags,
-            "categories": meta.categories,
-            "related": meta.related,
-            "description": meta.description,
-            "created": meta.created.isoformat(),
-            "modified": meta.modified.isoformat(),
-        }
-
-        serialized = yaml.dump(data, default_flow_style=False, allow_unicode=True)
-
-        fd, tmp_path = tempfile.mkstemp(dir=str(meta_path.parent), suffix=".meta.tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(serialized)
-            os.replace(tmp_path, str(meta_path))
-        except Exception:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
             raise

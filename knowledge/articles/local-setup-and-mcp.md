@@ -45,6 +45,20 @@ You can pass command-line arguments to specify a custom knowledge base directory
 ```bash
 uv run python run.py --kb-dir "D:/Path/To/Your/KnowledgeBase" --port 8000
 ```
+### Creating a Knowledge Base
+`kbctl init` creates an empty knowledge base with an `overview` article and adds it to `config.json` on the next free port:
+```bash
+# A folder of markdown files, best next to source code in git
+uv run python -m wikiknowledge.tools.kbctl init MyProject D:/path/to/MyProject/knowledge
+
+# One SQLite file with revision history, best for a stand-alone KB shared by several agents
+uv run python -m wikiknowledge.tools.kbctl init MyKB D:/path/to/MyKB --sqlite
+
+uv run python -m wikiknowledge.tools.kbctl up MyKB
+```
+The kind is recognized by the `kb.sqlite` file in the folder, so all launchers and `config.json` treat both the same. See [[src:wikiknowledge/sqlite-storage|SQLite Storage Backend]].
+
+### Services
 Once running, the following services are active:
 - **Web Interface (SPA)**: [http://localhost:8000/](http://localhost:8000/) — Explore articles, hierarchical category trees, tag clouds, interactive knowledge graphs, edit markdown files, and configure AI settings.
 - **REST API Endpoint**: [http://localhost:8000/api](http://localhost:8000/api) — Direct JSON interface for articles, tags, graph nodes, and AI configuration.
@@ -97,10 +111,10 @@ The same direct-on-disk server, packaged for Claude Code in `plugins/claude/`. T
 Once configured, the AI agent gains access to the following functions:
 - `get_article(article_id)`: Read a full article with its YAML frontmatter metadata and markdown content.
 - `list_articles(article_type, tag, category)`: List native articles, filtered by type, tag, or category. Matching articles from connected sources (`src:`/`gdrive:`) are counted in a note, not listed.
-- `save_article(article_id, title, article_type, tags, categories, content)`: Create or update articles programmatically.
-- `update_article(article_id, title, article_type, tags, categories, content, content_patches)`: Update an existing article using partial metadata, full content replacement, or diff-match-patch patches.
+- `save_article(article_id, title, article_type, tags, categories, content, base_modified)`: Create or update articles programmatically.
+- `update_article(article_id, title, article_type, tags, categories, content, content_patches, base_modified)`: Update an existing article using partial metadata, full content replacement, or diff-match-patch patches.
 - `delete_article(article_id)`: Delete articles.
-- `move_article(article_id, new_id, title, article_type, tags, categories, content, content_patches, update_links)`: Rename an article, update its properties, and update all links to it.
+- `move_article(article_id, new_id, title, article_type, tags, categories, content, content_patches, update_links, base_modified)`: Rename an article, update its properties, and update all links to it.
 - `get_backlinks(article_id)`: Retrieve a list of all articles linking to the requested ID.
 - `get_category_members(category_id)`: List all articles nested within a given category.
 - `get_category_status(category_id)`: Check if a category article's summary is outdated ('dirty') relative to its members.
@@ -118,8 +132,18 @@ Once configured, the AI agent gains access to the following functions:
 - `move_resource(resource_id, new_id, update_references)`: Rename a resource and update all references to it.
 - `delete_resource(resource_id)`: Delete a media resource and its `.meta` sidecar.
 
+`base_modified` is optional. An agent passes the `modified` value it got from `get_article`, and the change is refused if someone else has changed the article since.
+
+### History Tools (knowledge bases with history, such as [[src:wikiknowledge/sqlite-storage|SQLite]])
+- `get_article_history(article_id, limit)`: List the revisions of an article with author and time.
+- `get_article_revision(article_id, revision, diff)`: Read an old revision. `diff="previous"` returns what it changed, and `diff="current"` what has changed since.
+- `list_deleted_articles()`: List deleted articles that can be brought back.
+- `restore_article(article_id, revision, base_modified)`: Return an article to an old revision, or bring back a deleted one if `revision` is omitted. The result is a new revision.
+
+The web UI has the same features under **History** in the article toolbar and **Deleted Articles** in the sidebar.
+
 ### Multi-KB Stdio Lifecycle Tools (`wikiknowledge.tools.mcp_stdio` only)
 - `list_kbs()`: List configured knowledge bases, disk existence, web server status, and which KB is active.
 - `use_kb(kb)`: Open and activate a knowledge base by configured name or direct filesystem path.
-- `init_kb(path, name, title, register)`: Create a new knowledge base on disk, seed `categories/overview.md`, activate it, and optionally register it in `config.json` with the next free port.
-- `kb_locks()`: Sweep stale locks and list active lock files in the current knowledge base.
+- `init_kb(path, name, title, register, backend)`: Create a new knowledge base on disk (`backend="sqlite"` for a SQLite one), seed the `overview` category, activate it, and optionally register it in `config.json` with the next free port.
+- `kb_locks()`: Sweep stale locks and list active lock files in the current knowledge base.

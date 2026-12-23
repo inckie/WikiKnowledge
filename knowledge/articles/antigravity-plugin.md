@@ -110,7 +110,7 @@ Because `mcp_config.json` declares `variables`, the plugin starts disabled until
 
 - `list_kbs()` — lists KBs from `config.json` (plus any active unregistered KB), showing directory existence, port, web server status, and which KB is active.
 - `use_kb(kb)` — opens and activates a KB by configured name (e.g., `"FluentOS"`) **or** direct filesystem path (e.g., `"C:\\Work\\AICreature\\knowledge"`). A path that is registered in `config.json` opens under its configured name. Reports how many articles are native and how many come from connected sources, and warns if a web server for that KB is currently running.
-- `init_kb(path, name=None, title=None, register=False)` — creates `articles/`, `categories/`, `media/`, and `.locks/`, seeds `categories/overview.md` with [[human-protected-blocks|human/AI markers]], and activates the new KB immediately. Passing `register=True` also adds it to `config.json` with the next free port so it appears in [[src:wikiknowledge/kb-manager|kb_manager.py]] and [[src:wikiknowledge/kbctl|kbctl]].
+- `init_kb(path, name=None, title=None, register=False, backend=None)` — creates `articles/`, `categories/`, `media/`, and `.locks/`, seeds `categories/overview.md` with [[human-protected-blocks|human/AI markers]], and activates the new KB immediately. Passing `register=True` also adds it to `config.json` with the next free port so it appears in [[src:wikiknowledge/kb-manager|kb_manager.py]] and [[src:wikiknowledge/kbctl|kbctl]]. With `backend="sqlite"` it creates a [[src:wikiknowledge/sqlite-storage|SQLite knowledge base]] instead of the folders.
 - `kb_locks()` — sweeps stale locks and reports active lock files in the current KB.
 
 ---
@@ -125,4 +125,4 @@ To coordinate concurrent processes (for example, the Antigravity plugin and the 
 
 Locks are created atomically with `os.open(..., os.O_CREAT | os.O_EXCL | os.O_WRONLY)` and store JSON metadata (`target`, `pid`, `client`, `acquired_at`, `ttl_seconds`). Dead PIDs (reusing `_pid_alive` from [[src:wikiknowledge/kbctl|kbctl]]) and expired TTL locks are swept automatically. On contention, mutating tools return a clear error naming the holding client and PID rather than clobbering the file.
 
-For broader authoring and setup context, see [[local-setup-and-mcp|Local Setup and MCP Configuration]], [[ai-interaction-guide|AI Interaction Guide]], and [[human-protected-blocks|Human-Protected Blocks]].
+For broader authoring and setup context, see [[local-setup-and-mcp|Local Setup and MCP Configuration]], [[ai-interaction-guide|AI Interaction Guide]], and [[human-protected-blocks|Human-Protected Blocks]].

@@ -17,10 +17,9 @@ TODO:
 - [ ] sections editing (or better block structure)
 - [ ] @mcp.resource support
 - [ ] implement automatic dirty articles update cascading with AI
-- [ ] add MongoDB/SQLite support for storing the knowledge graph
+- [ ] add MongoDB support for storing the knowledge graph
 - [ ] sync, export/import and migrations for DBs
 - [ ] add revision hooks for the Storage abstraction layer, with optional transactions support. Can use git for file system backing. Has parallel access implications (use workspaces?).
-- [ ] diff-match-patch revision history for SQLite
 - [ ] implement purgeable index cache in `knowledge/.index`
 - [ ] implement authentication
 - [ ] multiple knowledge bases on one server (maybe not needed, solved with dashboard)

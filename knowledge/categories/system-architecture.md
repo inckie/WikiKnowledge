@@ -28,6 +28,7 @@ flowchart TD
     API --> EmbeddingService[Embedding Search Service]
     
     Storage --> FS[(Markdown Files)]
+    Storage --> SQLite[(kb.sqlite)]
     EmbeddingService --> VectorCache[(Vector Cache: .index/embeddings/)]
     
     Index -. Builds from .- Storage
@@ -72,7 +73,16 @@ Command-line counterpart to the Tkinter manager for scripts and autonomous agent
 Presents a knowledge base instance as a standard I/O MCP server to clients by ensuring the instance is running, acquiring leases, and relaying JSON-RPC messages to the SSE transport.
 
 ### [[src:wikiknowledge/storage-abstraction|Storage Abstraction Layer]]
-Outlines how WikiKnowledge abstracts data storage, allowing swapping between flat markdown files and NoSQL databases.
+Outlines how WikiKnowledge abstracts data storage, allowing swapping between flat markdown files and a SQLite database.
+
+### [[src:wikiknowledge/sqlite-storage|SQLite Storage Backend]]
+Keeps a stand-alone knowledge base with the history of every article in one `kb.sqlite` file, for several agents that edit through one server.
+
+### [[src:wikiknowledge/sqlite-revision-store|SQLite Revision Store]]
+The versioned file store under the SQLite backend: stable GUIDs, latest text in full, older versions as reverse diff-match-patch deltas.
+
+### [[src:wikiknowledge/git-history-import|Git History Import]]
+Packs the git history of a knowledge base into a revision store and verifies it against git.
 
 ### [[src:wikiknowledge/search-miss-log|Search Miss Log]]
 Records searches that returned no matches or only partial matches so `kb_health` can surface missing articles and knowledge gaps.
@@ -94,4 +104,4 @@ Core operations for refactoring and renaming articles and resources across the k
 
 ### [[src:wikiknowledge/transclusion-engine|Transclusion Engine]]
 Resolves and renders article and section embeds across native markdown, external source code docblocks, and Google Drive documents.
-<!-- ai:end -->
+<!-- ai:end -->

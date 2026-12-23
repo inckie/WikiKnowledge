@@ -1,6 +1,6 @@
 """The API and MCP tools must work on any backend, using only its interface.
 
-Each test runs on the markdown backend and on a minimal in-memory one that has
+Each test runs on the real backends and on a minimal in-memory one that has
 nothing beyond `StorageBackend`, so code that reaches into a backend fails here.
 """
 
@@ -21,8 +21,9 @@ from wikiknowledge.core.parser import extract_wiki_links
 from wikiknowledge.core.plugins.manager import SourceManager
 from wikiknowledge.mcp_server import create_mcp_server
 from wikiknowledge.storage.base import IndexSnapshot, StorageBackend
-from wikiknowledge.storage.factory import open_storage
+from wikiknowledge.storage.markdown_backend import MarkdownStorageBackend
 from wikiknowledge.storage.models import ArticleType, Resource
+from wikiknowledge.storage.sqlite_backend import SqliteStorageBackend
 
 
 class InMemoryStorage(StorageBackend):
@@ -115,7 +116,10 @@ class InMemoryStorage(StorageBackend):
         del self.resources[resource_id]
 
 
-@pytest.fixture(params=[open_storage, InMemoryStorage], ids=["markdown", "in-memory"])
+@pytest.fixture(
+    params=[MarkdownStorageBackend, SqliteStorageBackend, InMemoryStorage],
+    ids=["markdown", "sqlite", "in-memory"],
+)
 async def kb(request, tmp_path):
     storage = request.param(tmp_path)
     await storage.initialize()
@@ -170,6 +174,33 @@ async def test_mcp_article_tools(kb, call):
 
     assert "Deleted" in await call("delete_article", article_id="gravity")
     assert "not found" in await call("get_article", article_id="gravity")
+
+
+async def test_outdated_edits_are_refused(kb, call, client):
+    article = dict(article_id="a", title="A", article_type="leaf", tags=[], categories=[])
+    await call("save_article", **article, content="one")
+
+    def modified(text):
+        return re.search(r"^modified: (.+)$", text, re.M).group(1)
+
+    base = modified(await call("get_article", article_id="a"))
+    assert "Updated" in await call("update_article", article_id="a", content="two", base_modified=base)
+    for tool, args in [
+        ("update_article", {"article_id": "a", "content": "lost"}),
+        ("save_article", {**article, "content": "lost"}),
+        ("move_article", {"article_id": "a", "new_id": "b", "content": "lost"}),
+    ]:
+        assert "changed by someone else" in await call(tool, **args, base_modified=base)
+    body = {"content": "lost", "base_modified": base}
+    assert client.put("/api/articles/a", json=body).status_code == 409
+    assert client.post("/api/articles/a/move", json={**body, "new_id": "b"}).status_code == 409
+
+    current = client.get("/api/articles/a").json()
+    assert current["content"] == "two"
+    body = {"content": "three", "base_modified": current["modified"]}
+    saved = client.put("/api/articles/a", json=body).json()
+    body = {"content": "four", "base_modified": saved["modified"]}
+    assert client.put("/api/articles/a", json=body).status_code == 200
 
 
 async def test_mcp_resource_tools(kb, call):

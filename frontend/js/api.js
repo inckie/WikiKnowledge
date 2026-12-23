@@ -54,6 +54,39 @@ const API = {
         return this._fetch(`/articles/${encodeURIComponent(id)}/backlinks`);
     },
 
+    // --- History (only if fetchCapabilities().history) ---
+
+    async fetchCapabilities() {
+        return this._fetch('/capabilities');
+    },
+
+    async fetchHistory(id) {
+        return this._fetch(`/articles/${encodeURIComponent(id)}/history`);
+    },
+
+    async fetchRevision(id, revision) {
+        return this._fetch(`/articles/${encodeURIComponent(id)}/history/${revision}`);
+    },
+
+    async fetchRevisionDiff(id, revision, against) {
+        return this._fetch(`/articles/${encodeURIComponent(id)}/history/${revision}/diff?against=${against}`);
+    },
+
+    async restoreRevision(id, revision, baseModified) {
+        return this._fetch(`/articles/${encodeURIComponent(id)}/history/${revision}/restore`, {
+            method: 'POST',
+            body: JSON.stringify({ base_modified: baseModified }),
+        });
+    },
+
+    async fetchDeletedArticles() {
+        return this._fetch('/deleted-articles');
+    },
+
+    async undeleteArticle(key) {
+        return this._fetch(`/deleted-articles/${encodeURIComponent(key)}/restore`, { method: 'POST' });
+    },
+
     // --- Search & Discovery ---
 
     async fetchTags() {

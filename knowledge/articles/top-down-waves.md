@@ -3,7 +3,7 @@ categories:
 - knowledge-driven-development
 created: '2026-12-23T04:18:24.390551+00:00'
 id: top-down-waves
-modified: '2026-12-23T04:26:01.930900+00:00'
+modified: '2026-12-23T04:32:26.303368+00:00'
 tags:
 - methodology
 - governance
@@ -16,7 +16,7 @@ type: leaf
 
 # Top-Down Waves: How Laws Reach the Code
 
-In a project governed by a [[project-constitution|constitution]], intent moves in one direction: from requirements and laws, through architecture, into code. A change at the top starts a **wave** that travels down one level at a time. As it does, the laws **bleed** into the code: each level restates them in more concrete terms, until they show up as module boundaries, names, and tests.
+In a project governed by a [[project-constitution|constitution]], intent moves in one direction: from requirements and laws, through architecture, into code. A change at the top starts a **wave** that travels down one level at a time. As it does, the laws **project into** the code: each level restates them in more concrete terms, until they show up as module boundaries, names, and tests.
 
 ## The Wave
 
@@ -37,7 +37,7 @@ For example, suppose the requirement "the app must work offline" is added:
 
 Finish each level before starting the next. Code written before the architecture is settled usually has to be written again.
 
-## What Bleeding Looks Like
+## What a Projected Law Looks Like
 
 | Level | How the law "the API uses only the storage interface" appears |
 | :--- | :--- |
@@ -49,7 +49,7 @@ Finish each level before starting the next. Code written before the architecture
 
 By the last level the law no longer needs to be quoted. A reader who has never opened the wiki still follows it, because the code offers no other obvious way to work.
 
-Let the **meaning** bleed down, not the **text**. A law copied into twenty docblocks becomes twenty copies that go out of date. State it once and link to it:
+Project the **meaning** of a law, not its **text**. A law copied into twenty docblocks becomes twenty copies that go out of date. State it once and link to it:
 
 ```python
 """Order export.

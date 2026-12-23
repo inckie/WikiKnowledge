@@ -132,6 +132,7 @@ from fastapi.staticfiles import StaticFiles
 from wikiknowledge.api.ai import router as ai_router
 from wikiknowledge.api.articles import router as articles_router
 from wikiknowledge.api.graph import router as graph_router
+from wikiknowledge.api.history import router as history_router
 from wikiknowledge.api.resources import router as resources_router
 from wikiknowledge.api.search import router as search_router
 from wikiknowledge.api.sources import router as sources_router
@@ -228,6 +229,8 @@ def create_app() -> FastAPI:
     app.mount("/mcp", create_sse_server(mcp_server))
 
     # API routes
+    # History goes first: the article routes would take its paths for article IDs.
+    app.include_router(history_router, prefix="/api")
     app.include_router(articles_router, prefix="/api")
     app.include_router(resources_router, prefix="/api")
     app.include_router(search_router, prefix="/api")

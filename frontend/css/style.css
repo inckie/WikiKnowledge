@@ -2237,6 +2237,11 @@ body {
     box-shadow: 0 0 8px var(--accent-glow);
 }
 
+/* The sidebar slides over the page here. A resizer would only push the content off the screen. */
+@media (max-width: 768px) {
+    .sidebar-resizer { display: none; }
+}
+
 /* btn-sm size variant */
 .btn-sm {
     padding: var(--space-1) var(--space-3);
@@ -3428,3 +3433,85 @@ body {
     font-family: var(--font-mono);
     text-align: right;
 }
+
+
+/* --- Article History --- */
+.history-heading {
+    margin: var(--space-5) 0 var(--space-4);
+    color: var(--text-bright);
+    font-size: var(--text-xl);
+}
+
+.history-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.history-item {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    padding: var(--space-3) var(--space-4);
+}
+
+.history-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.history-info {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.history-details {
+    margin-top: var(--space-1);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+}
+
+.history-current {
+    margin-left: var(--space-2);
+    color: var(--color-success);
+    font-size: var(--text-xs);
+}
+
+.history-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.history-buttons .btn.active {
+    background: var(--bg-active);
+    color: var(--text-bright);
+    border-color: var(--accent-primary);
+}
+
+.history-detail {
+    margin-top: var(--space-3);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--border-color);
+}
+
+.history-diff {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+}
+
+.diff-line {
+    padding: 0 var(--space-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.diff-line.added { background: rgba(16, 185, 129, 0.15); }
+.diff-line.removed { background: rgba(239, 68, 68, 0.15); }
+.diff-line.hunk { color: var(--text-muted); }
+
+.history-empty { color: var(--text-secondary); }

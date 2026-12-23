@@ -27,9 +27,13 @@ Articles and resources are stored in a [[src:wikiknowledge/sqlite-revision-store
 
 A database that has no such tables yet, for example one written by [[src:wikiknowledge/git-history-import|the git import]], gets them when it is opened. An article that does not parse, or whose ID is already taken, has no row and is reported in `load_errors`.
 
+## History
+
+The web UI shows it under History and Deleted Articles, and the MCP server adds tools for it. Only articles can be viewed and restored this way so far. The history of resources is stored too, but only `RevisionStore` can read it.
+
 ## Parallel Edits
 
-An article read from this backend carries its revision number, and saving it fails with `EditConflictError` if another process has saved a newer one. Renaming keeps the GUID and the history. Creating an article with the ID of a deleted one starts a new history.
+An article read from this backend carries its revision number, and saving it fails with `EditConflictError` if another process has saved a newer one. Renaming keeps the GUID and the history. Creating an article with the ID of a deleted one starts a new history, and the deleted one can still be brought back under its own GUID once the ID is free.
 """
 
 from __future__ import annotations
@@ -50,7 +54,9 @@ from wikiknowledge.storage.base import (
 from wikiknowledge.storage.models import (
     Article,
     ArticleMeta,
+    ArticleRevision,
     ArticleType,
+    DeletedArticle,
     Resource,
     ResourceMeta,
     WikiLink,
@@ -107,6 +113,8 @@ def _is_resource_meta_path(path: str) -> bool:
 
 class SqliteStorageBackend(StorageBackend):
     """Storage backend that keeps articles, resources and their history in SQLite."""
+
+    has_history = True
 
     def __init__(self, knowledge_dir: str | Path) -> None:
         super().__init__(knowledge_dir)
@@ -197,11 +205,8 @@ class SqliteStorageBackend(StorageBackend):
 
     async def get_article(self, article_id: str) -> Article:
         with self.store.snapshot():
-            node = self._article_node(article_id)
-            if node is None:
-                raise KeyError(f"Article '{article_id}' not found")
-            text = self.store.read(node.guid).decode("utf-8")
-            article = self._parse_article(node.id, node.path, text)
+            node = self._existing_article_node(article_id)
+            article = self._parse_node(node)
         article.revision = node.rev
         return article
 
@@ -219,15 +224,12 @@ class SqliteStorageBackend(StorageBackend):
         return self._save_article(article.id, article, f"Save {article.id}")
 
     async def rename_article(self, old_id: str, article: Article) -> ArticleMeta:
-        if self._article_node(old_id) is None:
-            raise KeyError(f"Article '{old_id}' not found")
+        self._existing_article_node(old_id)
         return self._save_article(old_id, article, f"Rename {old_id} to {article.id}")
 
     async def delete_article(self, article_id: str) -> None:
         with self.transaction(f"Delete {article_id}") as changeset:
-            node = self._article_node(article_id)
-            if node is None:
-                raise KeyError(f"Article '{article_id}' not found")
+            node = self._existing_article_node(article_id)
             changeset.delete(node.guid)
             self.db.execute("DELETE FROM article WHERE node_id = ?", (node.id,))
 
@@ -255,6 +257,78 @@ class SqliteStorageBackend(StorageBackend):
         self.load_errors.pop(path, None)
         article.revision = revision
         return article.meta
+
+    # --- History ---
+
+    async def get_article_history(self, article_id: str) -> list[ArticleRevision]:
+        with self.store.snapshot():
+            entries = self.store.history(self._existing_article_node(article_id).guid)
+        revisions = []
+        previous_id = None
+        for entry in entries:
+            id_then = Path(entry.path).stem
+            # A change of the article type also moves the file.
+            same_id = entry.op == "rename" and id_then == previous_id
+            revisions.append(
+                ArticleRevision(
+                    revision=entry.rev,
+                    operation="update" if same_id else entry.op,
+                    article_id=id_then,
+                    author=entry.author,
+                    saved=datetime.fromisoformat(entry.created),
+                )
+            )
+            previous_id = id_then
+        return revisions[::-1]
+
+    async def get_article_revision(self, article_id: str, revision: int) -> Article:
+        with self.store.snapshot():
+            node = self._existing_article_node(article_id)
+            entry = next((e for e in self.store.history(node.guid) if e.rev == revision), None)
+            if entry is None:
+                raise KeyError(f"Article '{article_id}' has no revision {revision}")
+            data = self.store.read(node.guid, revision)
+        try:
+            return parse_article(
+                data.decode("utf-8"), Path(entry.path).stem, datetime.fromisoformat(entry.created)
+            )
+        except Exception as e:
+            raise ValueError(f"Revision {revision} does not parse: {str(e).splitlines()[0]}") from e
+
+    async def list_deleted_articles(self) -> list[DeletedArticle]:
+        deleted = []
+        with self.store.snapshot():
+            for node in self.store.list_deleted():
+                if not _is_article_path(node.path):
+                    continue
+                try:
+                    article = self._parse_node(node)
+                except Exception:
+                    continue  # never was a loaded article
+                last = self.store.history(node.guid)[-1]
+                deleted.append(
+                    DeletedArticle(
+                        key=node.guid,
+                        id=article.id,
+                        title=article.title,
+                        type=article.meta.type,
+                        author=last.author,
+                        deleted=datetime.fromisoformat(last.created),
+                    )
+                )
+        return deleted
+
+    async def undelete_article(self, key: str) -> Article:
+        node = self.store.get_node(key)
+        if not node.deleted or not _is_article_path(node.path):
+            raise KeyError(f"No deleted article '{key}'")
+        article = self._parse_node(node)
+        with self.transaction(f"Restore {article.id}") as changeset:
+            if self._article_node(article.id) or self.store.find(node.path):
+                raise ValueError(f"Article '{article.id}' already exists")
+            article.revision = changeset.restore(node.guid)
+            self._index_article(node.id, article.meta)
+        return article
 
     # --- Article Queries ---
 
@@ -397,6 +471,16 @@ class SqliteStorageBackend(StorageBackend):
             (article_id,),
         ).fetchone()
         return self.store.get_node(row[0]) if row else None
+
+    def _existing_article_node(self, article_id: str) -> Node:
+        node = self._article_node(article_id)
+        if node is None:
+            raise KeyError(f"Article '{article_id}' not found")
+        return node
+
+    def _parse_node(self, node: Node) -> Article:
+        text = self.store.read(node.guid).decode("utf-8")
+        return self._parse_article(node.id, node.path, text)
 
     def _resource_row(self, resource_id: str) -> Optional[tuple[int, str]]:
         """Return (node id of the .meta file, file name)."""

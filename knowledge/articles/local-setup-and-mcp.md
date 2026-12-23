@@ -134,6 +134,14 @@ Once configured, the AI agent gains access to the following functions:
 
 `base_modified` is optional. An agent passes the `modified` value it got from `get_article`, and the change is refused if someone else has changed the article since.
 
+### History Tools (knowledge bases with history, such as [[src:wikiknowledge/sqlite-storage|SQLite]])
+- `get_article_history(article_id, limit)`: List the revisions of an article with author and time.
+- `get_article_revision(article_id, revision, diff)`: Read an old revision. `diff="previous"` returns what it changed, and `diff="current"` what has changed since.
+- `list_deleted_articles()`: List deleted articles that can be brought back.
+- `restore_article(article_id, revision, base_modified)`: Return an article to an old revision, or bring back a deleted one if `revision` is omitted. The result is a new revision.
+
+The web UI has the same features under **History** in the article toolbar and **Deleted Articles** in the sidebar.
+
 ### Multi-KB Stdio Lifecycle Tools (`wikiknowledge.tools.mcp_stdio` only)
 - `list_kbs()`: List configured knowledge bases, disk existence, web server status, and which KB is active.
 - `use_kb(kb)`: Open and activate a knowledge base by configured name or direct filesystem path.

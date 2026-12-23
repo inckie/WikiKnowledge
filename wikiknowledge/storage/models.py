@@ -61,6 +61,25 @@ class Article(BaseModel):
         return self.meta.title
 
 
+class ArticleRevision(BaseModel):
+    """One entry in the history of an article."""
+    revision: int
+    operation: str  # create, update, rename, delete or restore
+    article_id: str  # the ID at that time
+    author: str
+    saved: datetime
+
+
+class DeletedArticle(BaseModel):
+    """A deleted article that can be brought back."""
+    key: str  # permanent, because several deleted articles can share an ID
+    id: str
+    title: str
+    type: ArticleType
+    author: str  # who deleted it
+    deleted: datetime
+
+
 class WikiLink(BaseModel):
     """A single wiki link extracted from article content."""
     source_id: str

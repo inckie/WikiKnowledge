@@ -272,6 +272,14 @@ class RevisionStore:
         ).fetchall()
         return [self.get_node(row[0]) for row in rows]
 
+    def list_deleted(self) -> list[Node]:
+        """All deleted nodes, latest first."""
+        rows = self.db.execute(
+            """SELECT n.guid FROM node n JOIN revision r ON r.node_id = n.id AND r.rev = n.head_rev
+               WHERE n.deleted = 1 ORDER BY r.changeset_id DESC, n.path"""
+        ).fetchall()
+        return [self.get_node(row[0]) for row in rows]
+
     def list_nodes(self) -> list[Node]:
         rows = self.db.execute(
             "SELECT id, guid, path, head_rev FROM node WHERE deleted = 0 ORDER BY path"

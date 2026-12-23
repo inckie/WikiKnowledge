@@ -26,6 +26,7 @@ Use the `wikiknowledge` MCP tools to work with local WikiKnowledge knowledge bas
   - Articles use URL-safe slug IDs (`id`), `title`, `type` (`leaf` or `category`), `tags`, `categories`, `created`, and `modified`.
   - Connect articles with `[[article-id]]` or `[[article-id|Display Text]]`.
   - When you replace the `content` of an existing article, pass the `modified` value from your `get_article` call as `base_modified`. If the save is refused, read the article again and redo the edit on the latest version.
+  - In a SQLite KB, `get_article_history` and `get_article_revision` show who changed what, and `restore_article` undoes a bad edit or a deletion. Markdown KBs have their history in git.
   - Use `move_article` / `move_resource` when renaming so references and backlinks are updated globally.
 - **Human vs. AI markers in category articles:**
   - Never overwrite or remove content inside `<!-- human:start -->` ... `<!-- human:end -->`.

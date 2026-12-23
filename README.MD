@@ -22,7 +22,7 @@ TODO:
 - [ ] sync, export/import and migrations for DBs
 - [ ] add revision hooks for the Storage abstraction layer, with optional transactions support. Can use git for file system backing. Has parallel access implications (use workspaces?).
 - [x] diff-match-patch revision history for SQLite
-- [ ] view and restore old revisions from UI and MCP
+- [x] view and restore old revisions from UI and MCP (SQLite)
 - [ ] implement purgeable index cache in `knowledge/.index`
 - [ ] implement authentication
 - [ ] multiple knowledge bases on one server (maybe not needed, solved with dashboard)

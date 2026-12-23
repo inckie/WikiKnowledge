@@ -56,6 +56,19 @@ The `StorageBackend` base class defines the contract. Every backend also has two
 | `rename_resource(old_id, new_id)` | Rename a resource and its file |
 | `delete_resource(id)` | Remove a resource file and its sidecar from storage |
 
+### History (optional)
+
+A backend that keeps history sets `has_history` and implements these. The others raise `HistoryNotSupportedError`, and the UI and MCP server leave the history features out.
+
+| Method | Description |
+|--------|-------------|
+| `get_article_history(id)` | All revisions of an article with author and time, latest first |
+| `get_article_revision(id, revision)` | The article as it was in a revision |
+| `list_deleted_articles()` | Deleted articles, latest first |
+| `undelete_article(key)` | Bring back a deleted article with its history |
+
+`wikiknowledge/core/history.py` builds diffs and the restore of an old revision on top of these. A restore is saved as a new revision, so it can be undone as well.
+
 ### Changes by Several Clients
 
 - `transaction(message)` groups changes so that they are saved together or not at all. Renaming an article uses it for the link updates in other articles. The markdown backend saves each file on its own
@@ -138,7 +151,9 @@ from typing import Optional
 from wikiknowledge.storage.models import (
     Article,
     ArticleMeta,
+    ArticleRevision,
     ArticleType,
+    DeletedArticle,
     Resource,
     ResourceMeta,
     WikiLink,
@@ -158,6 +173,13 @@ class EditConflictError(Exception):
             f"'{article_id}' was changed by someone else after you read it. "
             f"Read it again and redo the edit on the latest version."
         )
+
+
+class HistoryNotSupportedError(Exception):
+    """The backend keeps no history."""
+
+    def __init__(self) -> None:
+        super().__init__("This knowledge base keeps no history of its own. Use git if it is in a repository.")
 
 
 @dataclass
@@ -181,6 +203,9 @@ class StorageBackend(ABC):
     lookups ("what links here"). Code outside this package must not rely
     on anything a backend has beyond it.
     """
+
+    # Whether the methods under "History" work.
+    has_history = False
 
     def __init__(self, knowledge_dir: str | Path) -> None:
         self.knowledge_dir = Path(knowledge_dir)
@@ -250,6 +275,40 @@ class StorageBackend(ABC):
         Raises:
             KeyError: If the article does not exist.
         """
+
+    # --- History ---
+    #
+    # Optional: a backend that implements these sets `has_history`.
+
+    async def get_article_history(self, article_id: str) -> list[ArticleRevision]:
+        """Return all revisions of an article, latest first.
+
+        Raises:
+            KeyError: If the article does not exist.
+        """
+        raise HistoryNotSupportedError
+
+    async def get_article_revision(self, article_id: str, revision: int) -> Article:
+        """Return an article as it was in one of its revisions.
+
+        Raises:
+            KeyError: If the article or the revision does not exist.
+            ValueError: If the text of that revision does not parse.
+        """
+        raise HistoryNotSupportedError
+
+    async def list_deleted_articles(self) -> list[DeletedArticle]:
+        """Return deleted articles, latest first."""
+        raise HistoryNotSupportedError
+
+    async def undelete_article(self, key: str) -> Article:
+        """Bring back a deleted article with its history.
+
+        Raises:
+            KeyError: If there is no deleted article with this key.
+            ValueError: If its ID is in use again.
+        """
+        raise HistoryNotSupportedError
 
     # --- Article Queries ---
 

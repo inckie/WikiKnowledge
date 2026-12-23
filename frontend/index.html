@@ -31,7 +31,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js"></script>
 
-    <link rel="stylesheet" href="/css/style.css?v=1.3">
+    <link rel="stylesheet" href="/css/style.css?v=1.4">
     
     <!-- Theme initialization script (prevents flash) -->
     <script>
@@ -99,6 +99,9 @@
                 <button id="btn-new-article" class="btn btn-primary btn-full">
                     + New Article
                 </button>
+                <button id="btn-deleted" class="btn btn-ghost btn-full" style="margin-top: 8px; display: none;">
+                    🗑️ Deleted Articles
+                </button>
                 <button id="btn-upload-media" class="btn btn-ghost btn-full" style="margin-top: 8px;">
                     📎 Upload Media
                 </button>
@@ -126,6 +129,7 @@
                     <div class="article-breadcrumb" id="article-breadcrumb"></div>
                     <div class="article-actions">
                         <button id="btn-edit-metadata" class="btn btn-ghost" title="Edit Metadata" style="display:none">🏷️ Edit Metadata</button>
+                        <button id="btn-history" class="btn btn-ghost" title="History" style="display:none">🕘 History</button>
                         <button id="btn-edit" class="btn btn-ghost" title="Edit">✏️ Edit</button>
                         <button id="btn-delete" class="btn btn-ghost btn-danger" title="Delete">🗑️</button>
                     </div>
@@ -137,6 +141,15 @@
                 <div class="article-body markdown-body" id="article-body"></div>
                 <div id="category-section" class="category-section"></div>
                 <div class="article-backlinks" id="article-backlinks"></div>
+            </div>
+
+            <!-- Article history and deleted articles (knowledge bases with history) -->
+            <div id="view-history" class="view">
+                <div class="article-toolbar">
+                    <div class="article-breadcrumb" id="history-breadcrumb"></div>
+                </div>
+                <h2 id="history-heading" class="history-heading"></h2>
+                <div id="history-list" class="history-list"></div>
             </div>
 
             <!-- Search Results View -->
@@ -414,13 +427,14 @@
 
     <!-- Scripts (ES modules) -->
     <script src="/js/utils.js?v=2"></script>
-    <script src="/js/api.js?v=2"></script>
+    <script src="/js/api.js?v=3"></script>
     <script src="/js/metadata.js?v=2"></script>
     <script src="/js/viewer.js?v=3"></script>
-    <script src="/js/editor.js?v=2"></script>
+    <script src="/js/editor.js?v=3"></script>
+    <script src="/js/history.js?v=1"></script>
     <script src="/js/graph.js?v=2"></script>
     <script src="/js/settings.js?v=3"></script>
     <script src="/js/chat.js?v=2"></script>
-    <script src="/js/app.js?v=3"></script>
+    <script src="/js/app.js?v=4"></script>
 </body>
 </html>

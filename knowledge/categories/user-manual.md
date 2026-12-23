@@ -3,7 +3,7 @@ categories:
 - overview
 created: '2026-06-21T10:00:00+00:00'
 id: user-manual
-modified: '2026-12-23T04:18:24.397581+00:00'
+modified: '2026-12-23T04:26:01.934311+00:00'
 tags:
 - user-manual
 - guide
@@ -38,7 +38,7 @@ User and architectural guide for enabling semantic vector search, understanding 
 A guide on how to embed WikiKnowledge metadata directly into source code repositories so they can be indexed as virtual articles.
 
 ### [[knowledge-driven-development|Knowledge-Driven Development]]
-Principles for running a software project from its knowledge base: a constitution and laws that keep AI agents focused, top-down waves that carry decisions into code, and categories that give each reader their own angle.
+Principles for running a software project from its knowledge base: a constitution and laws that keep AI agents focused, top-down waves that carry decisions into code, evidence that design goals still hold, and categories that give each reader their own angle.
 
 ### [[markup-conventions|Markup Conventions]]
 The foundational rules defining how to write WikiKnowledge markdown, covering frontmatter syntax, wiki links, mermaid diagrams, and human-protected blocks.

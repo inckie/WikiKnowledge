@@ -3,7 +3,7 @@ categories:
 - knowledge-driven-development
 created: '2026-12-23T04:18:24.390551+00:00'
 id: top-down-waves
-modified: '2026-12-23T04:18:24.390574+00:00'
+modified: '2026-12-23T04:26:01.930900+00:00'
 tags:
 - methodology
 - governance
@@ -94,7 +94,7 @@ WikiKnowledge does not start the top-down wave by itself. Changing a law does no
 2. Call `get_backlinks` on it, and follow the results down through architecture articles to source articles.
 3. Update the architecture articles that are affected.
 4. Update the code in the smallest change that satisfies the new law, along with its embedded article.
-5. Add or adjust the check that proves compliance.
+5. Add or adjust the check that proves compliance. See [[verifying-design-goals|Verifying Design Goals With Evidence]].
 6. Refresh outdated category summaries and run `kb_health` to find broken links.
 
 ## Related Articles

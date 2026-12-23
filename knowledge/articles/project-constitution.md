@@ -3,7 +3,7 @@ categories:
 - knowledge-driven-development
 created: '2026-12-23T04:18:24.388875+00:00'
 id: project-constitution
-modified: '2026-12-23T04:18:24.388901+00:00'
+modified: '2026-12-23T04:26:01.929303+00:00'
 tags:
 - methodology
 - constitution
@@ -38,6 +38,8 @@ flowchart TD
 | **1. Architectural laws** | What structure does that require? | "Rendering never waits for the network" | A human, or an agent with approval |
 | **2. Implementation laws** | How do we write code here? | "Reuse an existing helper before adding a dependency" | A human, or an agent with approval |
 | **3. Verification laws** | How do we prove it? | "Compare performance only between runs on the same device" | Updated along with the checks |
+
+Each goal in the constitution needs a law in tier 3 that can show whether it still holds. [[verifying-design-goals|Verifying Design Goals With Evidence]] shows how to do this for goals such as speed and visual consistency.
 
 A lower tier can make a higher one more specific, but it cannot contradict it. When two laws conflict, the higher tier wins.
 
@@ -97,4 +99,5 @@ DDD is not required. The tiers work the same way in a project without a rich dom
 ## Related Articles
 
 - [[top-down-waves|Top-Down Waves: How Laws Reach the Code]] explains how a change to a law spreads.
+- [[verifying-design-goals|Verifying Design Goals With Evidence]] explains how to enforce goals that are hard to test.
 - [[knowledge-angles|One Knowledge Base, Many Angles]] explains how to keep laws easy to find for each reader.

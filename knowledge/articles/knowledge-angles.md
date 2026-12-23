@@ -3,7 +3,7 @@ categories:
 - knowledge-driven-development
 created: '2026-12-23T04:18:24.391774+00:00'
 id: knowledge-angles
-modified: '2026-12-23T04:18:24.391788+00:00'
+modified: '2026-12-23T04:26:01.932074+00:00'
 tags:
 - methodology
 - category
@@ -26,7 +26,7 @@ WikiKnowledge keeps each piece of knowledge in **one article** and offers severa
 | Product owner | What does it do, and why? | Requirements and the [[project-constitution|constitution]] |
 | Architect | How do the parts fit, and which rules hold them together? | Architecture overview and laws |
 | Coding agent | What must I respect in this module? | The module's embedded article, then the laws it links to |
-| Reviewer or tester | How do I know it is right? | Verification laws |
+| Reviewer or tester | How do I know it is right? | Verification laws and their [[verifying-design-goals|evidence]] |
 | New contributor | Where do I start? | The root overview |
 | User or operator | How do I set it up and use it? | User manual |
 

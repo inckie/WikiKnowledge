@@ -6,7 +6,7 @@
 
 Makes the items of a [WikiPlan](https://github.com/inckie/WikiPlan) plan linkable from articles. How to use it is described in [[wikiplan-plugin]].
 
-The plugin reads the text files of the plan (`plan.yaml` and `items/*.md`) and never writes them. It does not need WikiPlan to be installed or running.
+The plugin reads the files of the plan (`plan.yaml`, `items/*.md` and `media/*`) and never writes them. It does not need WikiPlan to be installed or running.
 
 ## Plan Items Are Not Knowledge
 
@@ -15,6 +15,8 @@ A knowledge base describes what is true now, and a plan what should change. If p
 ## Staying Current
 
 Plans change more often than code. `changed` compares the size and modification time of the plan files with the last scan, and `SourceManager.refresh_plans` scans again when they differ. It runs whenever a plan item or a list of backlinks is read, so no rescan is needed.
+
+Attachments are looked up when an item is rendered, so they need no scan.
 
 An item file that cannot be read, for example because of a merge conflict, is skipped with a warning.
 """
@@ -26,6 +28,7 @@ import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import frontmatter
 import yaml
@@ -44,6 +47,7 @@ CODE_OR_LINK_RE = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 FINISHED = ("done", "cancelled")
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp"}
 
 
 def _label(value: str) -> str:
@@ -170,10 +174,40 @@ class WikiPlanPlugin(KnowledgeSourcePlugin):
         text = label or f"{ref} {self._items[ref]['title']}"
         return f"[[{self._article_id(ref)}|{re.sub(r'[\[\]|]', ' ', text).strip()}]]"
 
+    def resolve_asset(self, name: str) -> Path | None:
+        """The path of an attachment, or None if the plan has no such file."""
+        path = self.root_path / "media" / name
+        if Path(name).name != name or "\\" in name or name.endswith(".meta") or path.is_symlink() or not path.is_file():
+            return None
+        return path
+
+    def _file_title(self, name: str) -> str:
+        """The title in the `.meta` file of an attachment, or else its name."""
+        try:
+            meta = yaml.safe_load((self.root_path / "media" / f"{name}.meta").read_text(encoding="utf-8"))
+            return str(meta.get("title") or name)
+        except (OSError, ValueError, yaml.YAMLError, AttributeError):
+            return name
+
+    def _file(self, name: str, label: str | None = None, embed: bool = False) -> str:
+        """Markdown that links an attachment, or shows it if it is a picture and `embed` is set."""
+        name = name.strip()
+        text = re.sub(r"[\[\]|]", " ", label or self._file_title(name)).strip()
+        if self.resolve_asset(name) is None:
+            return f"{text} (missing file)"
+        picture = "!" if embed and Path(name).suffix.lower() in IMAGE_SUFFIXES else ""
+        return f"{picture}[{text}](/api/sources/{quote(self.source_name)}/assets/{quote(name)})"
+
     def _convert_links(self, text: str) -> str:
-        """Point [[WP-12]] to the virtual article of that item. Other links already are article IDs."""
+        """Point [[WP-12]] to the virtual article of that item, and [[file:name]] to the attachment.
+
+        Other links already are article IDs.
+        """
         def convert(match: re.Match) -> str:
-            target = (match["target"] or "").strip().upper()
+            target = (match["target"] or "").strip()
+            if not match[1] and target.lower().startswith("file:"):
+                return self._file(target[5:], match["label"], embed=True)
+            target = target.upper()
             if match[1] or not re.fullmatch(rf"{re.escape(self.prefix)}-\d+", target):
                 return match[0]
             return self._link(target, match["label"])
@@ -224,6 +258,9 @@ class WikiPlanPlugin(KnowledgeSourcePlugin):
                     f"- {self._link(r)}" + (f" ({_label(self._items[r].get('status') or 'open').lower()})" if r in self._items else "")
                     for r in refs
                 ))
+
+        if item.get("attachments"):
+            parts += ["## Attachments", "\n".join(f"- {self._file(str(name))}" for name in item["attachments"])]
 
         source = f"📋 **Plan item**: {ref} in {self.plan_name}"
         if self.config.get("url"):

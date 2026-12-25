@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from wikiknowledge.core.plugins.markdown_files import MarkdownFilesPlugin
+from wikiknowledge.core.plugins.wikiplan import WikiPlanPlugin
 
 logger = logging.getLogger(__name__)
 
@@ -79,18 +80,23 @@ async def update_source_path(request: Request, source_id: str, body: SourcePathU
 
 @router.get("/sources/{source_id}/assets/{asset_path:path}")
 async def get_source_asset(request: Request, source_id: str, asset_path: str):
-    """Serve a non-article file (image, diagram, PDF) from a markdown-files source."""
+    """Serve a non-article file (image, diagram, PDF) of a markdown-files source, or an attachment of a plan."""
     source_manager = request.app.state.source_manager
 
     plugin = source_manager.plugins.get(source_id)
-    if not isinstance(plugin, MarkdownFilesPlugin):
+    if not isinstance(plugin, (MarkdownFilesPlugin, WikiPlanPlugin)):
         raise HTTPException(status_code=404, detail=f"Source '{source_id}' has no assets")
 
     resolved = plugin.resolve_asset(asset_path)
     if resolved is None:
         raise HTTPException(status_code=404, detail=f"Asset '{asset_path}' not found")
 
-    return FileResponse(resolved)
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if isinstance(plugin, WikiPlanPlugin) and resolved.suffix.lower() != ".pdf":
+        # Anybody can upload to a plan. Scripts in HTML or SVG files must not run as part of this site.
+        # Browsers do not show a PDF inside a sandbox.
+        headers["Content-Security-Policy"] = "sandbox"
+    return FileResponse(resolved, headers=headers)
 
 
 @router.put("/sources/{source_id}/articles/{article_id:path}/metadata")

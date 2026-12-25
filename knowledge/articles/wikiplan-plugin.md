@@ -3,7 +3,7 @@ categories:
 - knowledge-sources
 created: '2026-12-25T06:22:56.320239+00:00'
 id: wikiplan-plugin
-modified: '2026-12-25T06:22:56.320274+00:00'
+modified: '2026-12-25T06:37:22.867932+00:00'
 tags:
 - knowledge-sources
 - wikiplan
@@ -26,6 +26,8 @@ type: leaf
 | Plan item | Article | `[[article-id]]`, or `[[src:source-name/module]]` for source code |
 
 A link to a plan item has a 📋 icon and shows the title of the item. Point at it to see the status. The item opens like an article, with its description, acceptance criteria, AI summary, children and dependencies. It is read-only. Change it in WikiPlan.
+
+Files that are attached to a plan item are listed on its page, and `[[file:sketch.png]]` in its text shows the picture. The files stay in the `media` directory of the plan.
 
 Below an article, **In the Plan** lists the items that mention it, unfinished ones first. Agents get the same list from `get_backlinks`.
 

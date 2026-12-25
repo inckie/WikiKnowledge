@@ -30,6 +30,7 @@ class SourceType(str, Enum):
     CODE = "code"
     MARKDOWN = "markdown"
     DRIVE = "drive"
+    PLAN = "plan"  # an item of a WikiPlan plan: planned work, not knowledge
 
 
 class ArticleMeta(BaseModel):
@@ -38,6 +39,7 @@ class ArticleMeta(BaseModel):
     title: str
     type: ArticleType = ArticleType.LEAF
     source_type: SourceType = SourceType.NATIVE
+    status: Optional[str] = None  # state of a plan item, such as "open" or "done"
     tags: list[str] = Field(default_factory=list)
     categories: list[str] = Field(default_factory=list)
     created: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

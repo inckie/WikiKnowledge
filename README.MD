@@ -7,19 +7,4 @@ WikiKnowledge is designed to solve the problem of "fragmented" knowledge by buil
 
 See [knowledge/categories/overview.md](knowledge/categories/overview.md) for the overview of the project.
 
-TODO:
-
-- [ ] readonly mode
-- [ ] resource bundles
-- [ ] read/write locks on parallel requests
-- [ ] tool to add inline images in markdown editor (not as resources, but base64 embedded files)
-- [ ] add frontend-looking MCP tools for Chat agent specifically, more data in context (help user to edit articles, suggest new categories or articles, etc, propose/open links).
-- [ ] sections editing (or better block structure)
-- [ ] @mcp.resource support
-- [ ] implement automatic dirty articles update cascading with AI
-- [ ] add MongoDB support for storing the knowledge graph
-- [ ] sync, export/import and migrations for DBs
-- [ ] add revision hooks for the Storage abstraction layer, with optional transactions support. Can use git for file system backing. Has parallel access implications (use workspaces?).
-- [ ] implement purgeable index cache in `knowledge/.index`
-- [ ] implement authentication
-- [ ] multiple knowledge bases on one server (maybe not needed, solved with dashboard)
+What comes next is planned in [.agents/plans](.agents/plans/plan.yaml) with [WikiPlan](https://github.com/inckie/WikiPlan). The items are readable text files in [.agents/plans/items](.agents/plans/items). To see them in the browser, run this in a WikiPlan checkout: `uv run wikiplan serve /path/to/WikiKnowledge/.agents/plans`.

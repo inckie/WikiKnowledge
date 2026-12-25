@@ -30,6 +30,22 @@ async def get_sources(request: Request) -> list[dict[str, Any]]:
     return source_manager.get_status()
 
 
+class PlanItemResponse(BaseModel):
+    """An item of a connected WikiPlan plan."""
+    id: str
+    title: str
+    status: str
+
+
+@router.get("/plan-items", response_model=list[PlanItemResponse])
+async def get_plan_items(request: Request, article: str | None = None):
+    """Items of connected plans. With `article`, only those that link to it, unfinished ones first."""
+    index = request.app.state.index
+    await request.app.state.source_manager.refresh_plans(index)
+    items = index.plan_items.values() if article is None else index.planned_here(article)
+    return [PlanItemResponse(id=m.id, title=m.title, status=m.status) for m in items]
+
+
 @router.put("/sources/{source_id}/path")
 async def update_source_path(request: Request, source_id: str, body: SourcePathUpdateRequest):
     """Update the local override path for a source and rebuild the index."""

@@ -1,0 +1,12 @@
+name: WikiKnowledge
+prefix: WK
+workdays:
+- 0
+- 1
+- 2
+- 3
+- 4
+description: What should change in WikiKnowledge. What is true now is in the knowledge base in `knowledge/`.
+summary: 'Four independent areas: [[WK-1]] for people who write, [[WK-5]] for agents, [[WK-9]] for how
+  knowledge is kept, and [[WK-15]] for sharing it. Nothing is prioritized or estimated yet.'
+summary_basis: 583deb6dbee2

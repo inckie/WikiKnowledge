@@ -1,0 +1,4 @@
+plan.db
+plan.db-wal
+plan.db-shm
+*.tmp

@@ -51,6 +51,14 @@ describe('Utils.getSourceInfo', () => {
             label: 'Markdown Document',
         });
 
+        assert.deepEqual({ ...Utils.getSourceInfo({ id: 'src:plan/WP-1', source_type: 'plan' }) }, {
+            type: 'plan',
+            badgeClass: 'plan',
+            badgeText: 'Plan',
+            icon: '📋',
+            label: 'WikiPlan Item',
+        });
+
         assert.deepEqual({ ...Utils.getSourceInfo({ id: 'gdrive:123', source_type: 'drive' }) }, {
             type: 'drive',
             badgeClass: 'drive',

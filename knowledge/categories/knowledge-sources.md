@@ -3,7 +3,7 @@ categories:
 - system-architecture
 created: '2026-07-06T05:59:38.961944+00:00'
 id: knowledge-sources
-modified: '2026-09-25T11:02:30.072562+00:00'
+modified: '2026-12-25T06:22:56.354110+00:00'
 tags:
 - knowledge-sources
 - plugins
@@ -59,6 +59,12 @@ Covers importing an existing markdown documentation tree (Docusaurus, MkDocs, Do
 
 ### [[src:wikiknowledge/markdown-files-plugin|Markdown Files Plugin (Source Implementation)]]
 The backend Python source module (`markdown_files.py`) implementing the Markdown Files Plugin. Handles discovering filesystem directory trees, creating virtual categories and leaves, rewriting relative links into wiki-links, and safely serving static assets like images.
+
+### [[wikiplan-plugin|WikiPlan Plugin]]
+Connects a WikiPlan plan, which holds what should change, to the knowledge base, which holds what is true now. Covers links in both directions, the list of plan items that mention an article, why plan items stay out of search and categories, and the configuration.
+
+### [[src:wikiknowledge/wikiplan-plugin-source|WikiPlan Plugin (Source Implementation)]]
+The backend Python module (`wikiplan.py`) that reads the text files of a plan, renders items as articles and notices changes without a rescan.
 
 ### [[google-drive-plugin|Google Drive Plugin]]
 Covers the Google Drive knowledge source plugin: service account authentication, folder configuration, virtual article IDs (`gdrive:<doc-id>`), local caching with on-demand sync, folder hierarchy mirroring, markdown export pipeline, and bidirectional tag/category metadata synchronization via Drive properties.

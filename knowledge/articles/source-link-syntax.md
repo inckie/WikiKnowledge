@@ -4,7 +4,7 @@ categories:
 - knowledge-sources
 created: '2026-07-06T05:59:43.142031+00:00'
 id: source-link-syntax
-modified: '2026-07-06T05:59:43.142047+00:00'
+modified: '2026-12-25T06:22:56.330120+00:00'
 tags:
 - wiki-links
 - syntax
@@ -37,10 +37,10 @@ When writing wiki links *inside* a source code file to reference another file in
 
 1. **`src:` prefix**: 
    - `source-name` maps to a local source configured in `knowledge/sources.json` (e.g., `wk`).
-   - `module-path` is the article ID within that source. For the [[source-code-plugin|Source Code Plugin]] it is the developer-chosen ID from the file's metadata (e.g., `storage-contract`); for the [[markdown-files-plugin|Markdown Files Plugin]] it is the dash-concatenated relative file path (e.g., `tutorial-auth-login`).
+   - `module-path` is the article ID within that source. For the [[source-code-plugin|Source Code Plugin]] it is the developer-chosen ID from the file's metadata (e.g., `storage-contract`); for the [[markdown-files-plugin|Markdown Files Plugin]] it is the dash-concatenated relative file path (e.g., `tutorial-auth-login`); for the [[wikiplan-plugin|WikiPlan Plugin]] it is the ID of a plan item (e.g., `WP-12`).
 2. **`gdrive:` prefix**:
    - `google-doc-id` is the globally unique Google Docs ID. This ID is stable across source renames. If multiple connected Google Drive sources contain the same shared doc, the first registered source wins.
-3. If the source is connected, the link resolves normally and displays a small source-specific icon (e.g., a plug 🔌 for source code, or a cloud ☁️ for Google Drive).
+3. If the source is connected, the link resolves normally and displays a small source-specific icon (e.g., a plug 🔌 for source code, a clipboard 📋 for a plan item, or a cloud ☁️ for Google Drive).
 4. **Disconnection Behavior**: If the source is disconnected (e.g., the local path is unavailable or Google Drive credentials fail), the link degrades gracefully. It appears in a muted/gray style with a disconnected icon (⊘), rather than as a standard red "broken" link. This indicates the target exists conceptually but the source is currently unreachable.
 
 ## Multi-KB Links

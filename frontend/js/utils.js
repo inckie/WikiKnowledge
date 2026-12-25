@@ -123,6 +123,14 @@ const Utils = {
                     icon: '📄',
                     label: 'Markdown Document'
                 };
+            case 'plan':
+                return {
+                    type: 'plan',
+                    badgeClass: 'plan',
+                    badgeText: 'Plan',
+                    icon: '📋',
+                    label: 'WikiPlan Item'
+                };
             case 'native':
                 return {
                     type: 'native',

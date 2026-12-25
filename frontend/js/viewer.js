@@ -7,6 +7,7 @@
 const Viewer = {
     /** All known article IDs (populated on init) */
     _knownArticles: new Set(),
+    _planItems: new Map(), // plan items by ID, which links find but lists of articles leave out
     /** All known resource metadata keyed by ID */
     _knownResources: new Map(),
     /** Currently displayed article ID */
@@ -17,6 +18,10 @@ const Viewer = {
     /**
      * Update the set of known article IDs for link resolution.
      */
+    setPlanItems(items) {
+        this._planItems = new Map(items.map(item => [item.id, item]));
+    },
+
     setKnownArticles(articles) {
         this._knownArticles = new Set(articles.map(a => a.id));
     },
@@ -190,7 +195,7 @@ const Viewer = {
     _processWikiLinks(text) {
         return text.replace(/(?<!\!)\[\[(?!file:)([^\[\]|]+?)(?:\|([^\[\]]+?))?\]\]/gi, (match, targetId, displayText) => {
             targetId = targetId.trim();
-            const display = displayText ? displayText.trim() : targetId;
+            let display = displayText ? displayText.trim() : targetId;
             
             let articlePart = targetId;
             let anchorPart = '';
@@ -202,7 +207,9 @@ const Viewer = {
             
             const isSameArticleAnchor = !articlePart && Boolean(anchorPart);
             const effectiveArticleId = articlePart || this._currentArticleId || '';
-            const exists = isSameArticleAnchor ? true : this._knownArticles.has(effectiveArticleId);
+            const planItem = this._planItems.get(effectiveArticleId);
+            if (planItem && !displayText) display = planItem.title;
+            const exists = isSameArticleAnchor || Boolean(planItem) || this._knownArticles.has(effectiveArticleId);
             let cssClass = exists ? 'wiki-link' : 'wiki-link missing';
             let icon = '';
             
@@ -216,8 +223,9 @@ const Viewer = {
                     cssClass = cssClass.replace('missing', 'disconnected');
                     return `<span class="${cssClass}" data-article-id="${Utils.escapeHtml(effectiveArticleId)}">${icon}${Utils.escapeHtml(display)}</span>`;
                 } else {
-                    const sourceIconStr = isSrc ? '🔌' : '☁️';
-                    const sourceTitle = isSrc ? 'External Source Code' : 'Google Drive Document';
+                    const sourceIconStr = planItem ? '📋' : isSrc ? '🔌' : '☁️';
+                    const sourceTitle = planItem ? `Plan item, ${Utils.escapeHtml(planItem.status.replace('_', ' '))}`
+                        : isSrc ? 'External Source Code' : 'Google Drive Document';
                     icon = `<span class="source-icon" title="${sourceTitle}" style="font-size: 0.9em; margin-right: 2px;">${sourceIconStr}</span>`;
                 }
             }
@@ -659,7 +667,10 @@ const Viewer = {
     async _renderBacklinks(article) {
         const container = document.getElementById('article-backlinks');
         try {
-            let backlinks = await API.fetchBacklinks(article.id);
+            let [backlinks, planned] = await Promise.all([
+                API.fetchBacklinks(article.id),
+                API.fetchPlanItems(article.id).catch(() => []),
+            ]);
 
             // For categories, filter out backlinks from their own sub-articles
             if (article.type === 'category' && article.sub_articles) {
@@ -677,7 +688,7 @@ const Viewer = {
                 }
             }
 
-            if (!uniqueBacklinks.length) {
+            if (!uniqueBacklinks.length && !planned.length) {
                 container.innerHTML = '';
                 return;
             }
@@ -689,10 +700,20 @@ const Viewer = {
                 </a>`;
             }).join('');
 
-            container.innerHTML = `
+            const planItems = planned.map(item => {
+                const finished = ['done', 'cancelled'].includes(item.status);
+                return `<a class="backlink-item${finished ? ' finished' : ''}" href="#/article/${encodeURIComponent(item.id)}">
+                    ← ${Utils.escapeHtml(item.title)} (${Utils.escapeHtml(item.status.replace('_', ' '))})
+                </a>`;
+            }).join('');
+
+            container.innerHTML = (items && `
                 <div class="backlinks-title">🔗 What Links Here (${uniqueBacklinks.length})</div>
                 <div>${items}</div>
-            `;
+            `) + (planItems && `
+                <div class="backlinks-title">📋 In the Plan (${planned.length})</div>
+                <div>${planItems}</div>
+            `);
         } catch (e) {
             container.innerHTML = '';
             console.error('Failed to render backlinks:', e);

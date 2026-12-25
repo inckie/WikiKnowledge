@@ -461,6 +461,7 @@ async def test_search_miss_logged_and_reported_by_kb_health(tmp_path, monkeypatc
         "src:code": ArticleMeta(id="src:code", title="Code", type=ArticleType.LEAF),
     }
     index._all_resource_meta = {}
+    index.plan_items, index.plan_links = {}, {}
     index.forward_links = {"page-a": [
         WikiLink(source_id="page-a", target_id="nowhere", display_text=None, line_number=3),
         WikiLink(source_id="page-a", target_id="huge#part", display_text=None, line_number=4),

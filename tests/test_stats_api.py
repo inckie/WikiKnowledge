@@ -27,6 +27,7 @@ def test_get_stats_endpoint():
         "page-a": ArticleMeta(id="page-a", title="Page A", type=ArticleType.LEAF),
         "src:code": ArticleMeta(id="src:code", title="Code", type=ArticleType.LEAF, source_type=SourceType.CODE),
     }
+    mock_index.plan_items = {}
     mock_index._all_resource_meta = {
         "image.png": ResourceMeta(id="image.png", title="Image", filename="image.png", mime_type="image/png")
     }

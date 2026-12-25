@@ -81,6 +81,11 @@ After every article change and every full build the index calls its `change_list
 | `get_all_tags()` | `dict[str, int]` | All tags with their usage counts |
 | `get_orphans()` | `set[str]` | Articles with no incoming or outgoing links |
 | `get_broken_links()` | `list[WikiLink]` | Links whose targets don't exist |
+| `planned_here(id)` | `list[ArticleMeta]` | Plan items that link to the given ID, unfinished ones first |
+
+## Plan Items
+
+Items of a connected plan ([[src:wikiknowledge/wikiplan-plugin-source|WikiPlan Plugin]]) describe work that may never happen. They live in `plan_items` and `plan_links`, apart from the articles, so that search, lists, tags, categories, orphans and the graph contain only knowledge. `get_meta` finds them, and links to them are not broken. `set_plan_items` replaces them all when the plan changed.
 
 ## Graph Export
 
@@ -110,7 +115,7 @@ import time
 from typing import Callable
 
 from wikiknowledge.core.parser import extract_wiki_links
-from wikiknowledge.storage.models import ArticleMeta, ResourceMeta, WikiLink
+from wikiknowledge.storage.models import ArticleMeta, ResourceMeta, SourceType, WikiLink
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +128,7 @@ class KnowledgeIndex:
     - back_links: node_id → incoming WikiLinks ("what links here")
     - tag_index: tag → set of article IDs
     - category_index: category_id → set of member article IDs
+    - plan_items, plan_links: items of connected plans and their outgoing links
     """
 
     def __init__(self) -> None:
@@ -132,6 +138,8 @@ class KnowledgeIndex:
         self.category_index: dict[str, set[str]] = {}
         self._all_meta: dict[str, ArticleMeta] = {}
         self._all_resource_meta: dict[str, ResourceMeta] = {}
+        self.plan_items: dict[str, ArticleMeta] = {}
+        self.plan_links: dict[str, list[WikiLink]] = {}
         self.change_listeners: list[Callable[[], None]] = []
 
     def notify_changed(self) -> None:
@@ -155,10 +163,12 @@ class KnowledgeIndex:
             all_resource_links: Map of resource_id → outgoing WikiLinks from `related` (optional).
         """
         start_time = time.perf_counter()
-        self._all_meta = dict(all_meta)
+        plan_items = {k: v for k, v in all_meta.items() if v.source_type == SourceType.PLAN}
+        self.set_plan_items(plan_items, {k: all_links.get(k, []) for k in plan_items})
+        self._all_meta = {k: v for k, v in all_meta.items() if k not in plan_items}
         self._all_resource_meta = dict(all_resource_meta or {})
 
-        self.forward_links = {k: list(v) for k, v in all_links.items()}
+        self.forward_links = {k: list(v) for k, v in all_links.items() if k not in plan_items}
 
         self.back_links = {}
         self.tag_index = {}
@@ -202,9 +212,14 @@ class KnowledgeIndex:
         elapsed_time = time.perf_counter() - start_time
         logger.info(
             "Index built: %d articles, %d resources, %d links, %d orphans, %d broken links (took %.3fs)",
-            len(all_meta), len(self._all_resource_meta), total_links, len(orphans), len(broken), elapsed_time,
+            len(self._all_meta), len(self._all_resource_meta), total_links, len(orphans), len(broken), elapsed_time,
         )
         self.notify_changed()
+
+    def set_plan_items(self, items: dict[str, ArticleMeta], links: dict[str, list[WikiLink]]) -> None:
+        """Replace the items of connected plans. They stay apart from the articles, see the module docs."""
+        self.plan_items = items
+        self.plan_links = links
 
     def search(self, query: str) -> list[ArticleMeta]:
         """Simple case-insensitive search across ALL titles and tags."""
@@ -338,8 +353,17 @@ class KnowledgeIndex:
     # --- Query methods ---
 
     def what_links_here(self, article_id: str) -> list[WikiLink]:
-        """Articles linking to the given ID."""
+        """Articles linking to the given ID. Plan items are in `planned_here`."""
         return self.back_links.get(article_id, [])
+
+    def planned_here(self, article_id: str) -> list[ArticleMeta]:
+        """Plan items whose text links to the given ID, unfinished ones first."""
+        items = [
+            self.plan_items[item_id]
+            for item_id, links in self.plan_links.items()
+            if any(link.target_id.split("#")[0].strip() == article_id for link in links)
+        ]
+        return sorted(items, key=lambda m: m.status in ("done", "cancelled"))
 
     def search_by_tag(self, tag: str) -> set[str]:
         """Article IDs with the given tag."""
@@ -392,7 +416,7 @@ class KnowledgeIndex:
 
         A `#section` anchor is ignored: `[[a#b]]` is fine when article `a` exists.
         """
-        all_known_ids = set(self._all_meta.keys()) | set(self._all_resource_meta.keys())
+        all_known_ids = self._all_meta.keys() | self._all_resource_meta.keys() | self.plan_items.keys()
         broken = []
         for links in self.forward_links.values():
             for link in links:
@@ -401,8 +425,8 @@ class KnowledgeIndex:
         return broken
 
     def get_meta(self, article_id: str) -> ArticleMeta | None:
-        """Get cached metadata for an article."""
-        return self._all_meta.get(article_id)
+        """Get cached metadata for an article or a plan item."""
+        return self._all_meta.get(article_id) or self.plan_items.get(article_id)
 
     def get_resource_meta(self, resource_id: str) -> ResourceMeta | None:
         """Get cached metadata for a resource."""
@@ -410,7 +434,7 @@ class KnowledgeIndex:
 
     def get_any_meta(self, node_id: str) -> ArticleMeta | ResourceMeta | None:
         """Get cached metadata for an article or resource by ID."""
-        return self._all_meta.get(node_id) or self._all_resource_meta.get(node_id)
+        return self.get_meta(node_id) or self._all_resource_meta.get(node_id)
 
 async def rebuild_full_index(index: KnowledgeIndex, storage: 'Any', source_manager: 'Any') -> int:
     """Helper to rebuild the index from physical storage and virtual plugins.

@@ -10,7 +10,10 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from wikiknowledge.api.sources import router as sources_router
 from wikiknowledge.core.article_content import collect_article_texts, read_article
 from wikiknowledge.core.graph import KnowledgeGraph
 from wikiknowledge.core.index import KnowledgeIndex, rebuild_full_index
@@ -126,3 +129,33 @@ async def test_mcp_tools_show_planned_work(kb):
     assert "src:plan/DP-2 → [[future]]" in await call("kb_health")
     assert "Error" in await call("save_article", article_id="src:plan/DP-1", title="x", article_type="leaf",
                                  tags=[], categories=[], content="x")
+
+
+async def test_attachments_are_shown_and_served(kb, plan):
+    storage, index, sources = kb
+    media = plan / "media"
+    media.mkdir()
+    (media / "sketch 1.svg").write_text("<svg/>", encoding="utf-8")
+    (media / "sketch 1.svg.meta").write_text("title: First [draft]\n", encoding="utf-8")
+    (media / "notes.txt").write_text("Notes", encoding="utf-8")
+    write_item(plan, "DP-1", "See [[file:sketch 1.svg]], [[file:notes.txt|the notes]], [[file:gone.pdf]] and `[[file:notes.txt]]`.",
+               kind="feature", title="Login", attachments=["sketch 1.svg"])
+    await sources.refresh_plans(index)
+
+    content = (await read_article("src:plan/DP-1", storage, index, sources)).content
+    assert (
+        "See ![First  draft](/api/sources/plan/assets/sketch%201.svg), [the notes](/api/sources/plan/assets/notes.txt), "
+        "gone.pdf (missing file) and `[[file:notes.txt]]`."
+    ) in content
+    assert "## Attachments\n\n- [First  draft](/api/sources/plan/assets/sketch%201.svg)" in content
+    assert not [link for link in sources.plugins["plan"]._links["src:plan/DP-1"] if "file:" in link.target_id]
+
+    app = FastAPI()
+    app.include_router(sources_router, prefix="/api")
+    app.state.source_manager = sources
+    client = TestClient(app)
+    svg = client.get("/api/sources/plan/assets/sketch%201.svg")
+    assert svg.status_code == 200
+    assert svg.headers["content-security-policy"] == "sandbox"  # its scripts must not run
+    for name in ("sketch%201.svg.meta", "..%2Fplan.yaml", "../plan.yaml", "gone.pdf", "%2Fetc%2Fpasswd"):
+        assert client.get(f"/api/sources/plan/assets/{name}").status_code == 404

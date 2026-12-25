@@ -835,6 +835,10 @@ body {
     margin: var(--space-3) 0;
 }
 
+.markdown-body img {
+    max-width: 100%;
+}
+
 .markdown-body a:not(.btn) {
     color: var(--accent-primary);
     text-decoration: none;

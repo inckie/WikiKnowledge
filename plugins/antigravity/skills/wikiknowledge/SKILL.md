@@ -19,6 +19,7 @@ Use the `wikiknowledge` MCP tools to work with local WikiKnowledge knowledge bas
 
 - **Start from category overviews:** call `get_article("overview")` or `list_articles(article_type="category")` before diving into individual leaves. WikiKnowledge is organized as a hierarchical, summary-driven graph.
 - **Search before creating:** call `search(query)` to avoid duplicate articles. Search misses are logged and surfaced by `kb_health`.
+- **Knowledge and plans:** a KB says what is true now. If a WikiPlan plan is connected (type `WikiPlanPlugin` in `list_sources`), `get_backlinks` also lists the plan items that mention an article, and `get_article("src:plan/WP-12")` reads one. Plan items do not appear in `search`. Do not write plans into articles: link to the item instead.
 - **Two article types:**
   - `leaf`: focused topic note stored under `articles/<id>.md`.
   - `category`: superstructure/overview article stored under `categories/<id>.md`.

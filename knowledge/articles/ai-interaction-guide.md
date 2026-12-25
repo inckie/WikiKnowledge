@@ -3,7 +3,7 @@ categories:
 - user-manual
 created: '2026-06-21T10:10:00+00:00'
 id: ai-interaction-guide
-modified: '2026-12-23T04:18:24.394153+00:00'
+modified: '2026-12-25T06:22:56.347246+00:00'
 tags:
 - ai
 - mcp
@@ -57,7 +57,7 @@ Your primary interface to the knowledge base is through MCP tools. Use them to e
 
 4.  **`get_category_status(category_id)`**: Check if a category's summary is outdated ("dirty"). Use this before summarizing categories or during maintenance to identify which category articles need their AI-generated summaries updated.
 
-5.  **`get_backlinks(article_id)`**: Discover which other articles reference the current one. This is a powerful tool for understanding context and relationships.
+5.  **`get_backlinks(article_id)`**: Discover which other articles reference the current one. This is a powerful tool for understanding context and relationships. With the [[wikiplan-plugin|WikiPlan Plugin]] it also lists planned work on the subject.
 
 6.  **`search(query)`**: Use for broad, full-text searches when you don't know where to start. If the knowledge base has [[embedding-search|embedding search]] enabled, a question in plain language works too.
 

@@ -7,7 +7,7 @@ come from the source manager. This is the one place that knows the split.
 import logging
 
 from wikiknowledge.storage.base import EditConflictError
-from wikiknowledge.storage.models import Article, ArticleMeta
+from wikiknowledge.storage.models import Article, ArticleMeta, SourceType
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +23,9 @@ async def read_article(article_id: str, storage, index, source_manager) -> Artic
     if not is_virtual(article_id):
         return await storage.get_article(article_id)
     meta = index.get_meta(article_id)
+    if not meta or meta.source_type == SourceType.PLAN:
+        await source_manager.refresh_plans(index)  # it may be new, or changed since the last scan
+        meta = index.get_meta(article_id)
     if not meta:
         raise KeyError(article_id)
     return Article(meta=meta, content=await source_manager.get_article_content(article_id))

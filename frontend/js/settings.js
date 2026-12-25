@@ -247,10 +247,11 @@ const Settings = {
                 </div>`;
         }
 
-        // Source-code or markdown-files source card
-        const isMarkdown = source.type === 'MarkdownFilesPlugin';
-        const typeLabel = isMarkdown ? 'Markdown Files' : 'Source Code';
-        const typeIcon = isMarkdown ? '📝' : '📂';
+        // Card of a source that reads a local directory
+        const [typeLabel, typeIcon] = {
+            MarkdownFilesPlugin: ['Markdown Files', '📝'],
+            WikiPlanPlugin: ['WikiPlan', '📋'],
+        }[source.type] || ['Source Code', '📂'];
 
         return `
             <div class="source-card" data-source-id="${escapedId}">

@@ -54,14 +54,16 @@ const App = {
      */
     async _loadArticles() {
         try {
-            const [articles, resources] = await Promise.all([
+            const [articles, resources, planItems] = await Promise.all([
                 API.fetchArticles(),
                 API.fetchResources().catch(() => []),
+                API.fetchPlanItems().catch(() => []),
             ]);
             this._articles = articles;
             this._resources = resources;
             Viewer.setKnownArticles(this._articles);
             Viewer.setKnownResources(this._resources);
+            Viewer.setPlanItems(planItems);
         } catch (e) {
             console.error('Failed to load articles:', e);
             this._articles = [];

@@ -460,18 +460,25 @@ def create_mcp_server(
     async def get_backlinks(article_id: str) -> str:
         """Get all articles that link to a given article ('What links here').
 
-        Returns a list of source articles with their titles.
+        Returns a list of source articles with their titles. If a WikiPlan plan is
+        connected, the plan items that mention the article follow: what is going to
+        change here. Read one with get_article.
         """
+        await source_manager.refresh_plans(index)
         backlinks = index.what_links_here(article_id)
-        if not backlinks:
+        planned = index.planned_here(article_id)
+        if not backlinks and not planned:
             return f"No articles link to '{article_id}'."
 
-        lines = [f"Articles linking to '{article_id}':\n"]
+        lines = [f"Articles linking to '{article_id}':\n"] if backlinks else [f"No articles link to '{article_id}'."]
         for bl in backlinks:
             source_meta = index.get_meta(bl.source_id)
             title = source_meta.title if source_meta else "Unknown"
             display = f" (as '{bl.display_text}')" if bl.display_text else ""
             lines.append(f"- {bl.source_id}: \"{title}\" at line {bl.line_number}{display}")
+        if planned:
+            lines.append("\nPlan items that mention it:\n")
+            lines += [f"- {m.id}: \"{m.title}\" ({m.status})" for m in planned]
         return "\n".join(lines)
 
     @mcp.tool()
@@ -634,6 +641,16 @@ def create_mcp_server(
         out.append(f"## Broken links ({len(broken)})")
         out += [f"- {l.source_id} → [[{l.target_id}]]" + (f" (line {l.line_number})" if l.line_number else "")
                 for l in sorted(broken, key=lambda l: (l.source_id, l.target_id))]
+
+        await source_manager.refresh_plans(index)
+        known = index._all_meta.keys() | index._all_resource_meta.keys() | index.plan_items.keys()
+        planned = sorted({(item, l.target_id) for item, links in index.plan_links.items() for l in links
+                          if index.plan_items[item].status not in ("done", "cancelled")
+                          and l.target_id.split("#")[0].strip() not in known})
+        if planned:
+            out.append(f"\n## Articles that only the plan mentions ({len(planned)})")
+            out += [f"- {item} → [[{target}]]" for item, target in planned]
+            out.append("  (still to be written, or renamed: then correct the link in the plan)")
 
         def is_root(meta):  # a top-level category: nothing above it to link it
             return meta.type == ArticleType.CATEGORY and not meta.categories

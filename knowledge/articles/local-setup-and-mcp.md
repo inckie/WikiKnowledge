@@ -3,7 +3,7 @@ categories:
 - system-architecture
 created: '2026-06-20T02:14:00+00:00'
 id: local-setup-and-mcp
-modified: '2026-12-23T00:39:04.565595+00:00'
+modified: '2026-12-25T06:22:56.338726+00:00'
 tags:
 - setup
 - deployment
@@ -115,7 +115,7 @@ Once configured, the AI agent gains access to the following functions:
 - `update_article(article_id, title, article_type, tags, categories, content, content_patches, base_modified)`: Update an existing article using partial metadata, full content replacement, or diff-match-patch patches.
 - `delete_article(article_id)`: Delete articles.
 - `move_article(article_id, new_id, title, article_type, tags, categories, content, content_patches, update_links, base_modified)`: Rename an article, update its properties, and update all links to it.
-- `get_backlinks(article_id)`: Retrieve a list of all articles linking to the requested ID.
+- `get_backlinks(article_id)`: Retrieve a list of all articles linking to the requested ID, and of the items that mention it in a plan connected with the [[wikiplan-plugin|WikiPlan Plugin]].
 - `get_category_members(category_id)`: List all articles nested within a given category.
 - `get_category_status(category_id)`: Check if a category article's summary is outdated ('dirty') relative to its members.
 - `search(query)`: Run full-text search across titles, tags, and contents. With [[embedding-search|embedding search]] enabled, it also lists articles that are similar in meaning.
@@ -146,4 +146,4 @@ The web UI has the same features under **History** in the article toolbar and **
 - `list_kbs()`: List configured knowledge bases, disk existence, web server status, and which KB is active.
 - `use_kb(kb)`: Open and activate a knowledge base by configured name or direct filesystem path.
 - `init_kb(path, name, title, register, backend)`: Create a new knowledge base on disk (`backend="sqlite"` for a SQLite one), seed the `overview` category, activate it, and optionally register it in `config.json` with the next free port.
-- `kb_locks()`: Sweep stale locks and list active lock files in the current knowledge base.
+- `kb_locks()`: Sweep stale locks and list active lock files in the current knowledge base.

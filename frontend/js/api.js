@@ -54,6 +54,11 @@ const API = {
         return this._fetch(`/articles/${encodeURIComponent(id)}/backlinks`);
     },
 
+    /** Items of connected WikiPlan plans, or only those that link to an article. */
+    async fetchPlanItems(article = null) {
+        return this._fetch(`/plan-items${article ? `?article=${encodeURIComponent(article)}` : ''}`);
+    },
+
     // --- History (only if fetchCapabilities().history) ---
 
     async fetchCapabilities() {

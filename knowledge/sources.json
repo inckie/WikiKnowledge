@@ -16,6 +16,14 @@
         }
       }
     },
+    "plan": {
+      "type": "wikiplan",
+      "description": "What should change in WikiKnowledge",
+      "default_path": "../.agents/plans",
+      "knowledge_bases": {
+        "default": "self"
+      }
+    },
     "my-drive": {
       "type": "google-drive",
       "description": "Google Drive knowledge folder",

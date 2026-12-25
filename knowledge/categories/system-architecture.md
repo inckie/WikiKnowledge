@@ -3,7 +3,7 @@ categories:
 - overview
 created: '2026-06-19T21:00:00+00:00'
 id: system-architecture
-modified: '2026-12-23T00:39:04.565595+00:00'
+modified: '2026-12-25T06:22:56.369823+00:00'
 tags:
 - architecture
 - overview
@@ -104,4 +104,4 @@ Core operations for refactoring and renaming articles and resources across the k
 
 ### [[src:wikiknowledge/transclusion-engine|Transclusion Engine]]
 Resolves and renders article and section embeds across native markdown, external source code docblocks, and Google Drive documents.
-<!-- ai:end -->
+<!-- ai:end -->

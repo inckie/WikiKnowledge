@@ -10,9 +10,18 @@ from typing import Optional
 from wikiknowledge.core.plugins.base import KnowledgeSourcePlugin
 from wikiknowledge.core.plugins.markdown_files import MarkdownFilesPlugin
 from wikiknowledge.core.plugins.source_code import SourceCodePlugin
+from wikiknowledge.core.plugins.wikiplan import WikiPlanPlugin
 from wikiknowledge.storage.models import ArticleMeta, WikiLink
 
 logger = logging.getLogger(__name__)
+
+
+# Plugins that read a local directory
+PATH_PLUGINS = {
+    "source-code": SourceCodePlugin,
+    "markdown-files": MarkdownFilesPlugin,
+    "wikiplan": WikiPlanPlugin,
+}
 
 
 class SourceManager:
@@ -64,11 +73,8 @@ class SourceManager:
             p_start = time.perf_counter()
 
             try:
-                if plugin_type in ("source-code", "markdown-files"):
-                    if plugin_type == "source-code":
-                        plugin = SourceCodePlugin(source_name, kb_alias)
-                    else:
-                        plugin = MarkdownFilesPlugin(source_name, kb_alias)
+                if plugin_type in PATH_PLUGINS:
+                    plugin = PATH_PLUGINS[plugin_type](source_name, kb_alias)
 
                     # Resolve path
                     actual_path = source_settings.get("path")
@@ -137,6 +143,18 @@ class SourceManager:
         for meta_list in results:
             all_meta.extend(meta_list)
         return all_meta
+
+    async def refresh_plans(self, index) -> None:
+        """Bring the plan items in the index up to date if the files of a plan changed."""
+        plans = [p for p in self.plugins.values() if isinstance(p, WikiPlanPlugin)]
+        if not any([await asyncio.to_thread(p.changed) for p in plans]):
+            return
+        metas, links = {}, {}
+        for plugin in plans:
+            for meta in await plugin.discover_articles():
+                metas[meta.id] = meta
+                links[meta.id] = (await plugin.get_links()).get(meta.id, [])
+        index.set_plan_items(metas, links)
 
     async def get_all_links(self) -> dict[str, list[WikiLink]]:
         """Aggregate get_links from all available plugins concurrently."""

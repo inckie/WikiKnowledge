@@ -12,3 +12,9 @@ Whenever you implement changes, modify the architecture, or add new features to 
 
 - We only need the **current, up-to-date status** of the system.
 - Do NOT add changelogs, diffs, or walkthroughs of completed steps to the knowledge base. Simply modify the existing articles (or create new ones if necessary) so they accurately reflect the true current state of the system.
+
+## Planned work
+What should change in WikiKnowledge is planned in `.agents/plans`, a [WikiPlan](https://github.com/inckie/WikiPlan) plan. Change it with the `wikiplan` MCP tools if they are available. Otherwise read the files in `.agents/plans/items/`, and leave changes to someone who has the tools.
+
+- The knowledge base says what is true now, and the plan what should change. Do not copy one into the other. Link from an article to an item with `[[src:plan/WK-12]]`, and from an item to an article with `[[article-id]]`.
+- `get_backlinks` lists the plan items that mention an article.
